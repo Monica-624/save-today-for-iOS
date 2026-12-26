@@ -4,7 +4,7 @@
 
 - 完全离线，**不申请任何网络权限**，不加载远程资源；
 - 页面资源打包在 App 内（`SaveToday/www/`），由 `Bundle` 本地读取；
-- 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入），结构沿用原项目的 `savings_v1.json`；
+- 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入）；v1.1.0 在旧格式基础上增加了 `goals / snapshots`，旧记录（没有 `type` 字段）自动按「省下了」兼容；
 - 原生实现了同步读取、异步保存、剪贴板复制、Toast 提示，以及网页里用到的 `alert / confirm / prompt` 弹窗；
 - 适配刘海屏/灵动岛和底部安全区（`viewport-fit=cover` + CSS `env(safe-area-inset-*)`），状态栏为绿底白字。
 
@@ -26,7 +26,7 @@ ios/
 
 ## 构建步骤（需要 macOS + Xcode）
 
-> 📦 **未签名 IPA 下载**：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`。
+> 📦 **未签名 IPA 下载**：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-<版本号>-unsigned.ipa`。
 > 它是**未签名**的包，不能直接安装：请用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名。免费账号签名 7 天有效。
 > 也可以按下面的步骤用 Xcode 直接运行源码工程。
 
@@ -64,8 +64,8 @@ xcodebuild -project SaveToday.xcodeproj -scheme SaveToday \
 
 ### 没有 Mac / Xcode？下载或自行构建未签名 IPA
 
-- 直接下载：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`。
-- 自己构建：仓库包含 `.github/workflows/ios-unsigned-ipa.yml`。在 GitHub 仓库页面进入 **Actions → Build iOS Unsigned IPA → Run workflow**，等待完成后下载 Artifact `SaveToday-for-iOS-unsigned-ipa`（内含 `SaveToday-for-iOS-1.0.0-unsigned.ipa`）。推送 `ios-v*` tag 时，工作流会自动创建 GitHub Release 并附上 IPA。
+- 直接下载：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载对应版本的 `SaveToday-for-iOS-<版本号>-unsigned.ipa`。
+- 自己构建：仓库包含 `.github/workflows/ios-unsigned-ipa.yml`。在 GitHub 仓库页面进入 **Actions → Build iOS Unsigned IPA → Run workflow**，等待完成后下载 Artifact `SaveToday-for-iOS-unsigned-ipa`（内含当前版本的 IPA）。推送 `ios-v*` tag 时，工作流会自动创建 GitHub Release 并附上 IPA。
 - 两种方式得到的都是**未签名**包，需要用 Sideloadly、爱思助手等工具配合你的 Apple ID 自签名后安装到 iPhone（免费账号 7 天有效期）。
 
 ## 数据备份与迁移
@@ -82,7 +82,16 @@ bash ios/sync-web.sh
 
 ## 说明与验证状态
 
-- 已在 **Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）** 上实际构建并运行：页面显示正常；原生读取 `savings_v1.json` 后正确渲染已有账目；通过页面保存按钮写入新账目后，数据成功落盘到 App 私有目录；`Release` 真机（`iphoneos`）无签名构建也通过。
-- 已通过 Xcode 在真机（免费 Apple ID 个人 Team）签名安装并成功运行；其他机型的安全区、键盘表现等细节仍建议自行确认。
+- v1.1.0 的网页层通过了 13 项浏览器自动化测试（编辑 / 撤销 / 导入校验预览 / 目标与结余 / 回顾 / 复制备份等）；Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）上实际构建、安装、启动成功，首页三 Tab 与空状态渲染正常。
+- v1.1.0 的 `Release` 真机（`iphoneos`）无签名构建通过；v1.0.0 已在真机上通过 Xcode 签名运行，v1.1.0 的真机键盘、安全区与数据迁移表现仍建议自行确认。
 - 第一次用 Xcode 打开时如提示“需要更新到推荐的设置”，直接确认即可；不要删除 `www` 文件夹资源。
 - 网页端（PWA）也同步做了 iOS 适配：`viewport-fit=cover`、安全区 padding、`apple-touch-icon`、`black-translucent` 状态栏样式、输入框字号 16px 防止聚焦自动缩放。
+
+### v1.1.0 浏览器测试怎么跑
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+# 另开终端：Chrome 打开 http://127.0.0.1:8765/tests/v11.test.html
+```
+
+测试页会逐项显示 PASS / FAIL，最终在页面顶部给出 `DONE N passed, 0 failed`。

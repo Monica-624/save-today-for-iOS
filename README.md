@@ -17,17 +17,27 @@
 - **iPhone 体验适配**：刘海屏 / 灵动岛 / 底部安全区、绿底白字状态栏、iOS 桌面图标、16px 输入字号（避免聚焦自动放大）。
 - **只保留 iOS + Web**：Android 源码、APK 和打包脚本已从本分支移除；原项目 Android 端仍在 [NebulaXH/save-today](https://github.com/NebulaXH/save-today)。
 
+### v1.1.0 重点更新
+
+- **净省模型**：记录分为「省下了」和「没忍住」，今天 / 本月 / 目标都按 `净省 = 省下 − 没忍住` 计算，负数也会如实显示。
+- **记录可编辑**：名称、金额、备注、日期、时间都能改，保存后所有统计自动重算；删除后 5 秒内可撤销。
+- **回顾页**：底部新增「回顾」Tab，可切换月份，查看近 6 个月净省趋势（含负柱）和每天明细。
+- **目标**：一次专注一个目标，从当前净省或 ¥0 起算。攒够后手动确认达成，多出的结余可选择带入下一个目标，或从 ¥0 重新开始。
+- **备份与快照**：导入前先校验并预览，覆盖前自动保存快照（保留最近 3 份，可恢复）；恢复前也会先备份当前账本。
+
 ## 📒 能记什么
 
 - **一句话记账**：输入 `蜜雪冰城奶茶 8块`、`瑞幸热咖啡 9.9`，自动拆出商品名和金额。
+- **两种记录**：点「省下了」或「没忍住」，首页显示今日净省、省下与没忍住的拆分。
 - **快捷标签**：蜜雪 ¥8、瑞幸 ¥9.9、奶茶 ¥16、外卖 ¥25、剁手 ¥50，一键填入。
-- **汇总与明细**：本月已省、今日已省、累计笔数，按天分组并显示当天合计。
-- **趣味换算**：把省下来的钱换算成「精神蜜雪冰城」「加鸡腿套餐」……
+- **记录可编辑**：点记录右侧的铅笔按钮，可改名称、金额、备注、日期和时间。
+- **撤销删除**：删除立即生效，5 秒内可点「撤销」把记录插回并保存。
+- **月份回顾**：按月查看净省、省下 / 没忍住、每天明细，以及近 6 个月趋势。
+- **目标**：首页显示当前目标进度，目标页显示已攒、还差、起算时间和结余。
+- **趣味换算**：把本月净省换算成「精神蜜雪冰城」「加鸡腿套餐」……
 - **可改名的账本**：点顶部标题就能改成自己喜欢的名字。
-- **JSON 备份 / 恢复**：右上角「备份」可以复制备份文本，新设备粘贴后「导入覆盖」恢复。
+- **JSON 备份 / 恢复**：右上角「备份」可以复制备份文本；粘贴后先「检查备份」看预览，再确认覆盖。导入前会自动留快照。
 - **纯本地离线**：不用登录，没有账号、广告或后端服务。
-
-> 当前版本支持删除单条记录（带确认），暂不支持编辑已有记录。
 
 ## 🚀 安装到 iPhone
 
@@ -35,7 +45,7 @@ iPhone 需 iOS 15 及以上。
 
 ### 下载未签名 IPA（无需自己编译）
 
-前往 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`，然后用 [Sideloadly](https://sideloadly.io/)、爱思助手等工具，配合自己的 Apple ID 自签名并安装。
+前往 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载最新版的 `SaveToday-for-iOS-<版本号>-unsigned.ipa`，然后用 [Sideloadly](https://sideloadly.io/)、爱思助手等工具，配合自己的 Apple ID 自签名并安装。
 
 1. 首次安装后，在 iPhone 的 **设置 → 通用 → VPN 与设备管理** 中信任你的开发者证书。
 2. 免费 Apple ID 签名 **7 天有效**，到期后重新签名即可（不要卸载 App，数据会保留；卸载会连同本地账本一起删除，请先备份）。
@@ -71,7 +81,7 @@ iPhone 需 iOS 15 及以上。
 
 1. 打开你 fork 的 **Actions**；如果提示工作流未启用，先点击启用；
 2. 选择 **Build iOS Unsigned IPA → Run workflow**；
-3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-for-iOS-unsigned-ipa`，解压得到 `SaveToday-for-iOS-1.0.0-unsigned.ipa`；
+3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-for-iOS-unsigned-ipa`，解压得到 `SaveToday-for-iOS-<版本号>-unsigned.ipa`（版本号由工程的 `MARKETING_VERSION` 决定）；
 4. 用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名，再安装到 iPhone。
 
 > 这是**未签名**的 IPA，不能直接双击安装，需要自己签名；免费账号签名同样 7 天有效。
@@ -85,15 +95,16 @@ iPhone 需 iOS 15 及以上。
 python3 -m http.server 8000 -d docs
 ```
 
-> 网页版数据存在浏览器的 `localStorage` 中，和原生 App 的私有文件相互独立；如需迁移，用「备份 → 复制备份 / 导入覆盖」。
+> 网页版数据存在浏览器的 `localStorage` 中，和原生 App 的私有文件相互独立；如需迁移，用「备份与快照 → 复制备份 / 检查备份」。
 
 ## 💾 数据与备份
 
 - iOS 原生 App：`Application Support/SaveToday/savings_v1.json`（App 沙盒内的私有文件）
 - 网页 PWA：`localStorage["guian_save_today_v1"]`
-- 备份文件是同一份 JSON 结构：`{ version, title, entries }`，每条记录包含 `id / name / amount / note / dayKey / ts`。
-- 换手机或重装前，点右上角 **「备份」→「📋 复制备份」** 保存文本；在新设备粘贴后点 **「📥 导入覆盖」**。
-- **「导入覆盖」会直接替换当前全部数据**，操作前记得先备份。
+- 备份文件是同一份 JSON 结构：`{ version, title, entries, goals, snapshots }`；每条记录包含 `id / name / amount / type / note / dayKey / ts`（`type` 为 `saved` 或 `failed`，旧数据缺少时按「省下了」兼容）。
+- 换手机或重装前，点右上角 **「备份」→「📋 复制备份」** 保存文本；在新设备打开「备份与快照」，粘贴后点 **「检查备份」→「确认覆盖并导入」**。
+- 导入前会先校验并显示预览，确认后才会覆盖；覆盖前会自动保存快照，可在「备份与快照」里恢复。
+- 快照只保留最近 3 份，卸载 App 或清除浏览器数据会一起清掉；最重要的备份仍是复制出来的文本。
 
 ## 📁 项目结构
 
@@ -114,28 +125,30 @@ python3 -m http.server 8000 -d docs
 
 ## 🛠️ 构建与验证
 
-- 已在 **Xcode 27.3 + iPhone 18 Pro 模拟器（iOS 27.3）** 上实际构建并运行：页面显示、安全区适配正常；原生桥接能读取 `savings_v1.json` 并渲染已有账目；通过页面保存按钮写入新账目后成功落盘。
-- `Release` 真机（`iphoneos`）无签名构建通过；也已在真机上通过 Xcode 签名运行。
+- v1.1.0 已通过 13 项浏览器自动化测试（编辑 / 撤销 / 导入校验 / 目标 / 回顾 / 复制备份等），并在 **Xcode 27.3 + iPhone 18 Pro 模拟器（iOS 27.3）** 上实际构建、安装、启动，首页三 Tab 与空状态显示正常。
+- v1.1.0 的 `Release` 真机（`iphoneos`）无签名构建通过；v1.0.0 已在真机上通过 Xcode 签名运行，v1.1.0 真机安装后建议自行确认键盘、安全区和数据迁移表现。
 - 真机安装后如遇到签名、网络、数据迁移问题，先看 [ios/README.md](./ios/README.md) 的「说明与验证状态」。
 
 ## 📦 发布新版本
 
 维护者发版流程：
 
-1. 把 `ios/SaveToday.xcodeproj` 里的 `MARKETING_VERSION` 改成新版本号（例如下一个版本 `1.0.1`）并提交。
+1. 把 `ios/SaveToday.xcodeproj` 里的 `MARKETING_VERSION` 改成新版本号（例如下一个版本 `1.2.0`）并提交。
 2. 打 tag 并推送：
    ```bash
-   git tag ios-v1.0.1
-   git push origin ios-v1.0.1
+   git tag ios-v1.2.0
+   git push origin ios-v1.2.0
    ```
-3. GitHub Actions 会构建未签名 IPA，并自动创建同名 Release，附上 `SaveToday-for-iOS-1.0.1-unsigned.ipa` 和 GitHub 自动生成的 `Source code (zip)`。tag 名必须与工程版本号一致（`ios-v<版本号>`）。
+3. GitHub Actions 会构建未签名 IPA，并自动创建同名 Release，附上 `SaveToday-for-iOS-1.2.0-unsigned.ipa` 和 GitHub 自动生成的 `Source code (zip)`。tag 名必须与工程版本号一致（`ios-v<版本号>`）。
 4. 在 Actions 页面手动运行 **Build iOS Unsigned IPA → Run workflow** 只会上传 Artifact，不会创建 Release。
 
 ## 🗺️ 下一步
 
-- [ ] 编辑已有记录、删除撤销
-- [ ] 更安全的导入：格式校验、预览、合并 / 覆盖可选，并支持导出 CSV
-- [ ] 历史月份切换与近 6 个月趋势
+- [x] 编辑已有记录、删除撤销
+- [x] 更安全的导入：格式校验、预览、自动快照与恢复
+- [x] 历史月份切换与近 6 个月趋势
+- [x] 目标与「没忍住」记录、结余选择带入
+- [ ] 导入时合并 / 覆盖可选，并支持导出 CSV
 - [ ] iOS 小组件 / 快捷指令 / 可选提醒
 - [ ] 可选 iCloud 备份
 

@@ -15,6 +15,8 @@ final class WebViewController: UIViewController {
     private var toastWorkItem: DispatchWorkItem?
     private var keyboardObservers: [NSObjectProtocol] = []
     private var fatalErrorLabel: UILabel?
+    private var dialogQueue: [() -> Void] = []
+    private var isShowingDialog = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -70,7 +72,8 @@ final class WebViewController: UIViewController {
     private func configureWebView() {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        configuration.userContentController.add(self, name: bridgeName)
+        // WKUserContentController 会强引用消息处理器，用弱引用代理避免与控制器形成循环。
+        configuration.userContentController.add(WeakScriptMessageHandler(delegate: self), name: bridgeName)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.defaultWebpagePreferences.preferredContentMode = .mobile
@@ -85,6 +88,8 @@ final class WebViewController: UIViewController {
         // 让页面自己通过 CSS env(safe-area-inset-*) 处理刘海和底部安全区，避免系统再叠加一层内边距。
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.keyboardDismissMode = .interactive
+        // 关闭橡皮筋回弹，避免下拉时露出浅色底、白色状态栏文字看不清。
+        webView.scrollView.bounces = false
         webView.allowsBackForwardNavigationGestures = false
         #if DEBUG
         if #available(iOS 16.4, *) {
@@ -261,6 +266,29 @@ final class WebViewController: UIViewController {
         webView.scrollView.contentInset.bottom = inset
         webView.scrollView.verticalScrollIndicatorInsets.bottom = inset
     }
+
+    // MARK: - JavaScript dialogs
+
+    /// WKUIDelegate 的弹窗回调可能在前一个对话框还没消失时再次触发；直接 present 会失败并
+    /// 让 completionHandler 永远不被调用。这里把弹窗排进队列，前一个结束后再展示下一个。
+    private func enqueueDialog(_ present: @escaping () -> Void) {
+        dialogQueue.append(present)
+        presentNextDialogIfNeeded()
+    }
+
+    private func presentNextDialogIfNeeded() {
+        guard !isShowingDialog, presentedViewController == nil, !dialogQueue.isEmpty else { return }
+        isShowingDialog = true
+        let present = dialogQueue.removeFirst()
+        present()
+    }
+
+    private func finishDialog() {
+        isShowingDialog = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.presentNextDialogIfNeeded()
+        }
+    }
 }
 
 // MARK: - WKScriptMessageHandler
@@ -280,7 +308,7 @@ extension WebViewController: WKScriptMessageHandler {
             }
         case "copyText":
             UIPasteboard.general.string = body["text"] as? String ?? ""
-            showToast("已复制备份到剪贴板")
+        // 复制成功的提示交给网页自己的 toast，避免和原生 toast 重复。
         case "toast":
             showToast(body["message"] as? String ?? "")
         default:
@@ -299,9 +327,15 @@ extension WebViewController: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping () -> Void
     ) {
-        let alert = UIAlertController(title: "今日省钱", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
-        present(alert, animated: true)
+        enqueueDialog { [weak self] in
+            guard let self = self else { completionHandler(); return }
+            let alert = UIAlertController(title: "今日省钱", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default) { [weak self] _ in
+                completionHandler()
+                self?.finishDialog()
+            })
+            self.present(alert, animated: true)
+        }
     }
 
     func webView(
@@ -310,10 +344,19 @@ extension WebViewController: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
-        let alert = UIAlertController(title: "请确认", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
-        present(alert, animated: true)
+        enqueueDialog { [weak self] in
+            guard let self = self else { completionHandler(false); return }
+            let alert = UIAlertController(title: "请确认", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+                completionHandler(false)
+                self?.finishDialog()
+            })
+            alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
+                completionHandler(true)
+                self?.finishDialog()
+            })
+            self.present(alert, animated: true)
+        }
     }
 
     func webView(
@@ -323,17 +366,24 @@ extension WebViewController: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (String?) -> Void
     ) {
-        let alert = UIAlertController(title: "今日省钱", message: prompt, preferredStyle: .alert)
-        alert.addTextField { textField in
-            textField.text = defaultText
-            textField.clearButtonMode = .whileEditing
-            textField.returnKeyType = .done
+        enqueueDialog { [weak self] in
+            guard let self = self else { completionHandler(nil); return }
+            let alert = UIAlertController(title: "今日省钱", message: prompt, preferredStyle: .alert)
+            alert.addTextField { textField in
+                textField.text = defaultText
+                textField.clearButtonMode = .whileEditing
+                textField.returnKeyType = .done
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+                completionHandler(nil)
+                self?.finishDialog()
+            })
+            alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak alert, weak self] _ in
+                completionHandler(alert?.textFields?.first?.text)
+                self?.finishDialog()
+            })
+            self.present(alert, animated: true)
         }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak alert] _ in
-            completionHandler(alert?.textFields?.first?.text)
-        })
-        present(alert, animated: true)
     }
 }
 
@@ -361,6 +411,19 @@ extension WebViewController: WKNavigationDelegate {
 }
 
 // MARK: - PaddingLabel
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+
+    weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
 
 private final class PaddingLabel: UILabel {
 
