@@ -1,0 +1,24 @@
+{
+  "name": "今日省钱 · 精神消费罐",
+  "short_name": "今日省钱",
+  "description": "忍住没买就是赚到，纯本地离线省钱记账小罐子",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4fbf7",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

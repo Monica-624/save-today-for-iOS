@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>今日省钱</title>
+  <style>
+    :root {
+      --bg: #f4fbf7;
+      --card: #ffffff;
+      --border: rgba(16, 185, 129, 0.22);
+      --accent: #10b981;
+      --accent-dark: #059669;
+      --text: #163026;
+      --muted: #5b756a;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(180deg, #ecfdf5 0%, #f4fbf7 35%, #f8fafc 100%);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: #fff;
+      padding: 14px 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 4px 16px rgba(5, 150, 105, 0.18);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+    .brand-title { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+    .brand-sub { font-size: 11px; opacity: 0.9; }
+    .head-actions { display: flex; gap: 6px; }
+    .hbtn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    main {
+      width: min(680px, 100%);
+      margin: 0 auto;
+      padding: 14px 12px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hero {
+      background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hero-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .hero-label { font-size: 13px; font-weight: 600; color: var(--accent-dark); }
+    .hero-amt { font-size: 34px; font-weight: 900; color: #064e3b; line-height: 1.08; letter-spacing: -0.5px; }
+    .hero-hint {
+      font-size: 13px;
+      color: #047857;
+      background: rgba(16, 185, 129, 0.1);
+      padding: 7px 11px;
+      border-radius: 10px;
+    }
+    .stats-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .stat-pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid var(--border);
+      color: #065f46;
+      font-weight: 600;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+    }
+    .input-row { display: flex; gap: 8px; }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      font-size: 16px;
+      font-family: inherit;
+      outline: none;
+      background: #f9fefb;
+      color: var(--text);
+    }
+    input[type="text"]:focus { border-color: var(--accent); background: #fff; }
+    .note-row { display: flex; gap: 8px; }
+    .note-row input { font-size: 14px; padding: 8px 12px; }
+    .save-btn {
+      flex-shrink: 0;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+    }
+    .save-btn:active { transform: scale(0.98); }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #f0fdf4;
+      color: #065f46;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip:active { background: #dcfce7; }
+    .day-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 6px 4px 2px;
+    }
+    .item {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .item-main { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+    .item-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+    }
+    .item-meta { font-size: 12px; color: var(--muted); }
+    .del-btn {
+      padding: 6px 9px;
+      border-radius: 10px;
+      border: 1px solid rgba(220, 38, 38, 0.2);
+      background: #fff;
+      color: #dc2626;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .empty {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--muted);
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      line-height: 1.7;
+    }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal.show { display: flex; }
+    .dialog {
+      width: min(440px, 100%);
+      background: #fff;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+    }
+    .dialog h3 { margin: 0; font-size: 16px; }
+    .dialog textarea {
+      width: 100%;
+      height: 130px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 8px;
+      font-size: 12px;
+      font-family: monospace;
+    }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .btn2 {
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn2.ok { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand" id="renameBtn" title="点击修改账本名称">
+      <div class="brand-title">🧋 <span id="appTitle">今日省钱</span> <span style="font-size:12px;opacity:0.8">✎</span></div>
+      <div class="brand-sub">忍住没买 = 精神消费 + 钱还在兜里</div>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="hbtn" id="backupBtn">备份</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-top">
+        <span class="hero-label" id="monthLabel">本月已省</span>
+        <div class="stats-row">
+          <span class="stat-pill" id="todayPill">今日 ¥0</span>
+          <span class="stat-pill" id="totalPill">累计 ¥0（0 笔）</span>
+        </div>
+      </div>
+      <div class="hero-amt" id="monthAmt">¥0</div>
+      <div class="hero-hint" id="funHint">记下第一笔「忍住没买」，精神奶茶立刻免费续杯~</div>
+    </section>
+
+    <section class="card">
+      <div class="input-row">
+        <input type="text" id="quickInput" placeholder="一句话记：如 蜜雪冰城奶茶 8块" />
+      </div>
+      <div class="note-row">
+        <input type="text" id="noteInput" placeholder="备注（可选：当喝过了 / 忍住没点）" />
+        <button type="button" class="save-btn" id="saveBtn">✅ 省下了</button>
+      </div>
+      <div class="chips" id="chips">
+        <button type="button" class="chip" data-raw="蜜雪冰城奶茶 8块">🧋 蜜雪 ¥8</button>
+        <button type="button" class="chip" data-raw="瑞幸热咖啡 9.9元">☕ 瑞幸 ¥9.9</button>
+        <button type="button" class="chip" data-raw="精品奶茶 16块">🥤 奶茶 ¥16</button>
+        <button type="button" class="chip" data-raw="夜宵外卖 25元">🛵 外卖 ¥25</button>
+        <button type="button" class="chip" data-raw="剁手冲动消费 50元">🛍️ 剁手 ¥50</button>
+      </div>
+    </section>
+
+    <section id="listWrap"></section>
+  </main>
+
+  <div class="modal" id="backupModal">
+    <div class="dialog">
+      <h3>📦 本地数据备份 / 导入</h3>
+      <div style="font-size:12px;color:var(--muted)">纯单机保存在你的手机里，复制这段 JSON 可备份，或粘贴历史 JSON 导入恢复：</div>
+      <textarea id="backupArea"></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn2" id="closeBackupBtn">关闭</button>
+        <button type="button" class="btn2" id="copyBackupBtn">📋 复制备份</button>
+        <button type="button" class="btn2 ok" id="importBackupBtn">📥 导入覆盖</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LS_KEY = "guian_save_today_v1";
+
+    function round2(n) {
+      return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    }
+    function fmtMoney(n) {
+      return "¥" + round2(n).toFixed(2).replace(/\.00$/, "");
+    }
+    function localDateStr(d = new Date()) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+    function fmtTime(iso) {
+      try {
+        return new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+      } catch {
+        return "";
+      }
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function loadStore() {
+      let raw = "";
+      try {
+        if (window.SaveBridge && typeof window.SaveBridge.loadData === "function") {
+          raw = window.SaveBridge.loadData() || "";
+        }
+      } catch {}
+      if (!raw) {
+        try { raw = localStorage.getItem(LS_KEY) || ""; } catch {}
+      }
+      if (raw) {
+        try {
+          const p = JSON.parse(raw);
+          return {
+            version: 1,
+            title: typeof p.title === "string" && p.title.trim() ? p.title.trim() : "今日省钱",
+            entries: Array.isArray(p.entries) ? p.entries : [],
+          };
+        } catch {}
+      }
+      return { version: 1, title: "今日省钱", entries: [] };
+    }
+
+    function saveStore(data) {
+      const json = JSON.stringify(data);
+      try {
+        if (window.SaveBridge && typeof window.SaveBridge.saveData === "function") {
+          window.SaveBridge.saveData(json);
+        }
+      } catch {}
+      try { localStorage.setItem(LS_KEY, json); } catch {}
+    }
+
+    function notify(msg) {
+      try {
+        if (window.SaveBridge && typeof window.SaveBridge.toast === "function") {
+          window.SaveBridge.toast(msg);
+          return;
+        }
+      } catch {}
+      alert(msg);
+    }
+
+    function parseSavingsInput(rawText) {
+      const raw = String(rawText || "").trim();
+      if (!raw) return { ok: false, error: "请输入省下的东西和金额，例如：蜜雪冰城奶茶 8块" };
+
+      const unitRe = /(?:[¥￥]\s*(\d+(?:\.\d{1,2})?))|(?:(\d+(?:\.\d{1,2})?)\s*(?:块钱|元钱|块|元|rmb|RMB))/;
+      let m = unitRe.exec(raw);
+      if (!m) m = /(?:^|\s)(\d+(?:\.\d{1,2})?)(?:\s|$)/.exec(raw);
+      if (!m) {
+        const allNums = [...raw.matchAll(/(\d+(?:\.\d{1,2})?)/g)];
+        if (!allNums.length) return { ok: false, error: "没识别到金额数字，试试「蜜雪冰城奶茶 8块」" };
+        m = allNums[allNums.length - 1];
+      }
+      const amountStr = m[1] || m[2] || m[0];
+      const amount = round2(Number(amountStr));
+      if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "金额必须大于 0" };
+
+      const before = raw.slice(0, m.index).trim();
+      const after = raw.slice(m.index + m[0].length).trim();
+      let name = before;
+      let note = after;
+      if (!name && after) {
+        const parts = after.split(/\s+/);
+        name = parts[0];
+        note = parts.slice(1).join(" ");
+      }
+      name = name.replace(/[，,：:\-—]+$/g, "").trim();
+      note = note.replace(/^[，,：:\-—]+/g, "").trim();
+      if (!name) name = "忍住没买的小开支";
+      return { ok: true, name: name.slice(0, 60), amount, note: note.slice(0, 140) };
+    }
+
+    function buildFunHint(monthTotal) {
+      if (monthTotal <= 0) return "记下第一笔「忍住没买」，精神奶茶立刻免费续杯~";
+      if (monthTotal >= 200) return `这个月省下来的钱，够舒舒服服吃 ${Math.floor(monthTotal / 100)} 顿火锅啦 🍲`;
+      if (monthTotal >= 60) return `这个月省下来的钱，够买 ${Math.floor(monthTotal / 20)} 份加鸡腿豪华套餐 🍗`;
+      if (monthTotal >= 8) return `这个月省下来的钱，等于免费喝了 ${Math.floor(monthTotal / 8)} 杯精神蜜雪冰城 🧋`;
+      return `离第一杯精神奶茶（¥8）只差 ${fmtMoney(8 - monthTotal)} 啦 ✨`;
+    }
+
+    let store = loadStore();
+
+    function render() {
+      document.getElementById("appTitle").textContent = store.title || "今日省钱";
+      const todayKey = localDateStr();
+      const curMonth = todayKey.slice(0, 7);
+
+      let monthTotal = 0;
+      let todayTotal = 0;
+      let totalSaved = 0;
+      const dayMap = new Map();
+
+      for (const e of store.entries) {
+        const amt = round2(e.amount);
+        const dk = e.dayKey || localDateStr(new Date(e.ts));
+        totalSaved = round2(totalSaved + amt);
+        if (dk.startsWith(curMonth)) monthTotal = round2(monthTotal + amt);
+        if (dk === todayKey) todayTotal = round2(todayTotal + amt);
+        if (!dayMap.has(dk)) dayMap.set(dk, { dayKey: dk, total: 0, entries: [] });
+        const b = dayMap.get(dk);
+        b.total = round2(b.total + amt);
+        b.entries.push(e);
+      }
+
+      document.getElementById("monthLabel").textContent = `${curMonth} 本月已省`;
+      document.getElementById("monthAmt").textContent = fmtMoney(monthTotal);
+      document.getElementById("todayPill").textContent = `今日 ${fmtMoney(todayTotal)}`;
+      document.getElementById("totalPill").textContent = `累计 ${fmtMoney(totalSaved)}（${store.entries.length} 笔）`;
+      document.getElementById("funHint").textContent = buildFunHint(monthTotal);
+
+      const wrap = document.getElementById("listWrap");
+      wrap.innerHTML = "";
+      if (!store.entries.length) {
+        wrap.innerHTML = `<div class="empty">还没有记录呢~<br>今天忍住没买什么？在上面输入 <strong>蜜雪冰城奶茶 8块</strong> 记一笔，<br>等于精神上已经喝到、钱包里钱还在！</div>`;
+        return;
+      }
+
+      const days = [...dayMap.values()].sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+      for (const d of days) {
+        const dh = document.createElement("div");
+        dh.className = "day-head";
+        dh.innerHTML = `<span>📅 ${esc(d.dayKey === todayKey ? d.dayKey + "（今天）" : d.dayKey)}</span><span>当天省下 ${fmtMoney(d.total)}</span>`;
+        wrap.appendChild(dh);
+
+        const listBox = document.createElement("div");
+        listBox.style.display = "flex";
+        listBox.style.flexDirection = "column";
+        listBox.style.gap = "8px";
+        listBox.style.marginBottom = "8px";
+
+        const items = [...d.entries].sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+        for (const item of items) {
+          const card = document.createElement("div");
+          card.className = "item";
+
+          const main = document.createElement("div");
+          main.className = "item-main";
+          const tRow = document.createElement("div");
+          tRow.className = "item-title";
+          tRow.innerHTML = `<span class="tag">省下了</span><span>${esc(item.name)} · +${fmtMoney(item.amount)}</span>`;
+          const mRow = document.createElement("div");
+          mRow.className = "item-meta";
+          mRow.textContent = [item.note, fmtTime(item.ts)].filter(Boolean).join(" · ");
+          main.append(tRow, mRow);
+
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "del-btn";
+          del.textContent = "删";
+          del.addEventListener("click", () => {
+            if (!confirm(`删掉「${item.name} (${fmtMoney(item.amount)})」这条记录？`)) return;
+            store.entries = store.entries.filter((x) => x.id !== item.id);
+            saveStore(store);
+            render();
+          });
+
+          card.append(main, del);
+          listBox.appendChild(card);
+        }
+        wrap.appendChild(listBox);
+      }
+    }
+
+    function submit() {
+      const q = document.getElementById("quickInput");
+      const n = document.getElementById("noteInput");
+      const parsed = parseSavingsInput(q.value);
+      if (!parsed.ok) return notify(parsed.error);
+      const now = new Date();
+      const note = n.value.trim() || parsed.note;
+      store.entries.unshift({
+        id: "sav-" + Date.now() + "-" + Math.random().toString(16).slice(2, 7),
+        name: parsed.name,
+        amount: parsed.amount,
+        note: note.slice(0, 140),
+        dayKey: localDateStr(now),
+        ts: now.toISOString(),
+      });
+      saveStore(store);
+      q.value = "";
+      n.value = "";
+      render();
+      notify(`✅ 已省下 ${fmtMoney(parsed.amount)}！`);
+    }
+
+    document.getElementById("saveBtn").addEventListener("click", submit);
+    document.getElementById("quickInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); submit(); }
+    });
+    document.querySelectorAll(".chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const q = document.getElementById("quickInput");
+        q.value = btn.dataset.raw || "";
+        q.focus();
+      });
+    });
+
+    document.getElementById("renameBtn").addEventListener("click", () => {
+      const next = prompt("给你的省钱小账本起个名字：", store.title || "今日省钱");
+      if (next && next.trim()) {
+        store.title = next.trim().slice(0, 20);
+        saveStore(store);
+        render();
+      }
+    });
+
+    document.getElementById("backupBtn").addEventListener("click", () => {
+      document.getElementById("backupArea").value = JSON.stringify(store, null, 2);
+      document.getElementById("backupModal").classList.add("show");
+    });
+    document.getElementById("closeBackupBtn").addEventListener("click", () => {
+      document.getElementById("backupModal").classList.remove("show");
+    });
+    document.getElementById("copyBackupBtn").addEventListener("click", () => {
+      const txt = document.getElementById("backupArea").value;
+      if (window.SaveBridge && typeof window.SaveBridge.copyText === "function") {
+        window.SaveBridge.copyText(txt);
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(txt).then(() => alert("已复制"));
+      }
+    });
+    document.getElementById("importBackupBtn").addEventListener("click", () => {
+      try {
+        const parsed = JSON.parse(document.getElementById("backupArea").value);
+        if (!Array.isArray(parsed.entries)) throw new Error("格式不对");
+        store = {
+          version: 1,
+          title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "今日省钱",
+          entries: parsed.entries,
+        };
+        saveStore(store);
+        render();
+        document.getElementById("backupModal").classList.remove("show");
+        notify("✅ 导入成功");
+      } catch (e) {
+        notify("导入失败：" + e.message);
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
