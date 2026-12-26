@@ -7,13 +7,16 @@ on:
       - "ios/**"
       - "docs/**"
       - ".github/workflows/ios-unsigned-ipa.yml"
+    tags:
+      - "ios-v*"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest 是 arm64，排队非常久；改用官方 Intel 镜像更快更稳。
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,15 +43,50 @@ jobs:
       - name: Package unsigned IPA
         run: |
           cd ios/build
-          rm -rf Payload SaveToday-unsigned.ipa
-          mkdir -p Payload
-          cp -R SaveToday.xcarchive/Products/Applications/SaveToday.app Payload/
-          zip -qry SaveToday-unsigned.ipa Payload
-          ls -lh SaveToday-unsigned.ipa
+          APP="SaveToday.xcarchive/Products/Applications/SaveToday.app"
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          IPA_NAME="SaveToday-for-iOS-${VERSION}-unsigned.ipa"
+          printf 'APP_VERSION=%s\nIPA_NAME=%s\nIPA_PATH=%s\n' "$VERSION" "$IPA_NAME" "$PWD/$IPA_NAME" >> "$GITHUB_ENV"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+          shasum -a 256 "$IPA_NAME"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SaveToday-unsigned-ipa
-          path: ios/build/SaveToday-unsigned.ipa
+          name: SaveToday-for-iOS-unsigned-ipa
+          path: ios/build/SaveToday-for-iOS-*-unsigned.ipa
           if-no-files-found: error
+
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        run: |
+          if [ "ios-v${APP_VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match app version ${APP_VERSION} (expected ios-v${APP_VERSION})" >&2
+            exit 1
+          fi
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## 今日省钱 · iOS ${APP_VERSION}（未签名 IPA）
+
+          > ⚠️ **这是未签名 IPA，不能直接安装。** 请使用 Sideloadly、爱思助手等工具，配合自己的 Apple ID 自签名后安装。免费账号签名 7 天有效。
+
+          - 适用系统：iOS 15 及以上
+          - 安装说明：[README · 安装到 iPhone](https://github.com/${GITHUB_REPOSITORY}#-安装到-iphone)
+          - 完整源码：本 Release 页面自动附带的 Source code (zip)
+          - 本分支只包含 iOS 原生 App 与网页端，已移除 Android 源码和 APK；原项目：[NebulaXH/save-today](https://github.com/NebulaXH/save-today)
+          - 本分支经原作者授权进行 iOS 适配并发布
+          EOF
+          gh release create "${GITHUB_REF_NAME}" "$IPA_PATH" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "今日省钱 iOS ${APP_VERSION} · 未签名 IPA" \
+            --notes-file release-notes.md \
+            --latest

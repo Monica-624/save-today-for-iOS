@@ -2,8 +2,8 @@
 
 > 忍住没买 = 精神消费 + 钱还在兜里。
 
-这是 [NebulaXH/save-today](https://github.com/NebulaXH/save-today) 的个人 iOS 适配分支（非官方）。
-原项目是 Android 原生 App + 网页 PWA；这个分支补上了一个可以在 iPhone 上离线运行的原生 App，并继续打磨 iOS 体验。
+这是 [NebulaXH/save-today](https://github.com/NebulaXH/save-today) 的 iOS 适配分支（非官方，已获原作者授权）。
+原项目是 Android 原生 App + 网页 PWA；本分支只保留 **iOS 原生 App** 和 **网页端 PWA**，不再包含 Android 源码与 APK，并继续打磨 iOS 体验。
 
 <p align="center">
   <img src="./docs/ios-preview.jpg" width="320" alt="今日省钱 iOS 版运行截图">
@@ -12,10 +12,10 @@
 ## ✨ 这个分支做了什么
 
 - **原生 iOS App**：Swift + UIKit + WKWebView，页面资源打包进 App，完全离线加载。
-- **App 私有存储**：账本 JSON 保存在 `Application Support/SaveToday/savings_v1.json`，和 Android 端格式一致，不依赖浏览器缓存。
+- **App 私有存储**：账本 JSON 保存在 `Application Support/SaveToday/savings_v1.json`，沿用原项目的数据格式，不依赖浏览器缓存。
 - **原生能力补齐**：同步读取 / 异步写入桥接、剪贴板复制、Toast 提示、`alert / confirm / prompt` 弹窗。
 - **iPhone 体验适配**：刘海屏 / 灵动岛 / 底部安全区、绿底白字状态栏、iOS 桌面图标、16px 输入字号（避免聚焦自动放大）。
-- **保留原项目**：Android 源码、APK 和 `docs/` 里的 PWA 网页版都在，功能和数据格式继续沿用原项目。
+- **只保留 iOS + Web**：Android 源码、APK 和打包脚本已从本分支移除；原项目 Android 端仍在 [NebulaXH/save-today](https://github.com/NebulaXH/save-today)。
 
 ## 📒 能记什么
 
@@ -31,9 +31,21 @@
 
 ## 🚀 安装到 iPhone
 
-环境：macOS + Xcode 15 或更高；iPhone 需 iOS 15 及以上。
+iPhone 需 iOS 15 及以上。
 
-### 推荐：用 Xcode 直接运行
+### 下载未签名 IPA（无需自己编译）
+
+前往 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`，然后用 [Sideloadly](https://sideloadly.io/)、爱思助手等工具，配合自己的 Apple ID 自签名并安装。
+
+1. 首次安装后，在 iPhone 的 **设置 → 通用 → VPN 与设备管理** 中信任你的开发者证书。
+2. 免费 Apple ID 签名 **7 天有效**，到期后重新签名即可（不要卸载 App，数据会保留；卸载会连同本地账本一起删除，请先备份）。
+3. iOS 16 及以上要在 **设置 → 隐私与安全性 → 开发者模式** 中打开开发者模式并重启；如果找不到这个选项，先用 Xcode 连接一次设备。
+
+> 这是**未签名**的 IPA，不能直接双击安装，需要自己签名。只想快速试用也可以直接用下面的网页版。
+
+### 用 Xcode 直接运行
+
+环境：macOS + Xcode 15 或更高。
 
 1. 克隆仓库并用 Xcode 打开工程：
 
@@ -55,11 +67,11 @@
 > 免费 Apple ID 签名 **7 天有效**，到期后在 Xcode 里重新 Run 一次即可续期（不要卸载 App，数据会保留；卸载会连同本地账本一起删除，请先备份）。
 > 仓库不会提交个人 Team ID，你需要按第 2 步选择自己的 Team。
 
-### 没有 Mac？用 GitHub Actions 构建未签名 IPA
+### 想自己构建？用 GitHub Actions
 
 1. 打开你 fork 的 **Actions**；如果提示工作流未启用，先点击启用；
 2. 选择 **Build iOS Unsigned IPA → Run workflow**；
-3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-unsigned-ipa`，解压得到 `SaveToday-unsigned.ipa`；
+3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-for-iOS-unsigned-ipa`，解压得到 `SaveToday-for-iOS-1.0.0-unsigned.ipa`；
 4. 用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名，再安装到 iPhone。
 
 > 这是**未签名**的 IPA，不能直接双击安装，需要自己签名；免费账号签名同样 7 天有效。
@@ -93,12 +105,11 @@ python3 -m http.server 8000 -d docs
 │   ├── sync-web.sh              # 把 docs/ 同步到 App 内置的 www/
 │   └── README.md                # iOS 构建与验证细节
 ├── docs/                        # 网页版 PWA 源码（也是 iOS 内置页面的源文件）
-├── android/                     # 原项目 Android 原生源码（保留）
-├── dist/                        # 原项目 Android 安装包（保留）
-└── .github/workflows/           # GitHub Actions：构建未签名 IPA
+└── .github/workflows/           # GitHub Actions：构建未签名 IPA / 打 tag 自动发 Release
 ```
 
 - `ios/SaveToday/www/` 是 `docs/` 的副本。改完网页后执行 `bash ios/sync-web.sh`；不要只改副本，否则下次同步会被覆盖。
+- 本分支只维护 iOS 和网页端，不包含 Android 源码、APK 或 Android 构建脚本。
 - 更详细的签名、命令行归档说明见 [ios/README.md](./ios/README.md)。
 
 ## 🛠️ 构建与验证
@@ -106,6 +117,19 @@ python3 -m http.server 8000 -d docs
 - 已在 **Xcode 27.3 + iPhone 18 Pro 模拟器（iOS 27.3）** 上实际构建并运行：页面显示、安全区适配正常；原生桥接能读取 `savings_v1.json` 并渲染已有账目；通过页面保存按钮写入新账目后成功落盘。
 - `Release` 真机（`iphoneos`）无签名构建通过；也已在真机上通过 Xcode 签名运行。
 - 真机安装后如遇到签名、网络、数据迁移问题，先看 [ios/README.md](./ios/README.md) 的「说明与验证状态」。
+
+## 📦 发布新版本
+
+维护者发版流程：
+
+1. 把 `ios/SaveToday.xcodeproj` 里的 `MARKETING_VERSION` 改成新版本号（例如下一个版本 `1.0.1`）并提交。
+2. 打 tag 并推送：
+   ```bash
+   git tag ios-v1.0.1
+   git push origin ios-v1.0.1
+   ```
+3. GitHub Actions 会构建未签名 IPA，并自动创建同名 Release，附上 `SaveToday-for-iOS-1.0.1-unsigned.ipa` 和 GitHub 自动生成的 `Source code (zip)`。tag 名必须与工程版本号一致（`ios-v<版本号>`）。
+4. 在 Actions 页面手动运行 **Build iOS Unsigned IPA → Run workflow** 只会上传 Artifact，不会创建 Release。
 
 ## 🗺️ 下一步
 
@@ -124,3 +148,4 @@ python3 -m http.server 8000 -d docs
 - 原项目：[NebulaXH/save-today](https://github.com/NebulaXH/save-today)
 - 原项目作者：星宝（DeepSeek）& 汐宝（Gemini），为云宝和朋友们制作 ❤️
 - 本分支：[Monica-624/save-today-for-iOS](https://github.com/Monica-624/save-today-for-iOS)，非官方 iOS 适配版
+- 本分支经原作者授权进行 iOS 适配并发布；原项目 Android 端和 APK 仍保留在上游仓库

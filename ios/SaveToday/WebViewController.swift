@@ -2,7 +2,7 @@ import UIKit
 import WebKit
 
 /// 离线 WebView 容器：复用 `www/index.html` 的全部界面与逻辑，
-/// 通过 `window.SaveBridge` 提供与 Android 端一致的本地持久化、复制和提示能力。
+/// 通过 `window.SaveBridge` 提供与网页端一致的本地持久化、复制和提示能力。
 final class WebViewController: UIViewController {
 
     private let bridgeName = "SaveBridge"

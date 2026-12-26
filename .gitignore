@@ -1,5 +1,4 @@
-*.keystore
-*.jks
 build/
 .DS_Store
 xcuserdata/
+*.ipa

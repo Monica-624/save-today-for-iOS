@@ -1,10 +1,10 @@
 # 今日省钱 iOS 原生壳工程
 
-把现有的离线网页应用（`docs/`）装进一个原生 **WKWebView** 壳里，行为和 Android 版保持一致：
+把现有的离线网页应用（`docs/`）装进一个原生 **WKWebView** 壳里，页面与数据和网页端保持一致：
 
 - 完全离线，**不申请任何网络权限**，不加载远程资源；
 - 页面资源打包在 App 内（`SaveToday/www/`），由 `Bundle` 本地读取；
-- 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入），结构完全沿用 Android 端的 `savings_v1.json`；
+- 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入），结构沿用原项目的 `savings_v1.json`；
 - 原生实现了同步读取、异步保存、剪贴板复制、Toast 提示，以及网页里用到的 `alert / confirm / prompt` 弹窗；
 - 适配刘海屏/灵动岛和底部安全区（`viewport-fit=cover` + CSS `env(safe-area-inset-*)`），状态栏为绿底白字。
 
@@ -26,7 +26,9 @@ ios/
 
 ## 构建步骤（需要 macOS + Xcode）
 
-> ⚠️ 本仓库内没有预编译的 `.ipa`：iOS 安装包必须用 Apple 开发者证书签名，无法在没有证书的环境里直接产出可安装文件，所以提供的是可直接用 Xcode 打开的工程。
+> 📦 **未签名 IPA 下载**：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`。
+> 它是**未签名**的包，不能直接安装：请用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名。免费账号签名 7 天有效。
+> 也可以按下面的步骤用 Xcode 直接运行源码工程。
 
 1. 从 Mac App Store 安装 **Xcode**（建议 15 及以上），首次启动后安装 iOS 平台组件。
 2. 打开工程：
@@ -60,13 +62,15 @@ xcodebuild -project SaveToday.xcodeproj -scheme SaveToday \
 
 归档完成后在 Xcode 的 **Organizer** 中选择 *Distribute App* 导出 IPA。
 
-### 没有 Mac / Xcode？用 GitHub Actions 构建未签名 IPA
+### 没有 Mac / Xcode？下载或自行构建未签名 IPA
 
-仓库包含 `.github/workflows/ios-unsigned-ipa.yml`。在 GitHub 仓库页面进入 **Actions → Build iOS Unsigned IPA → Run workflow**，等待完成后下载 Artifact `SaveToday-unsigned-ipa`（内含 `SaveToday-unsigned.ipa`）。这是**未签名**包，需要用 Sideloadly、爱思助手等工具配合你的 Apple ID 自签名后安装到 iPhone（免费账号 7 天有效期）。
+- 直接下载：到 [Releases](https://github.com/Monica-624/save-today-for-iOS/releases/latest) 下载 `SaveToday-for-iOS-1.0.0-unsigned.ipa`。
+- 自己构建：仓库包含 `.github/workflows/ios-unsigned-ipa.yml`。在 GitHub 仓库页面进入 **Actions → Build iOS Unsigned IPA → Run workflow**，等待完成后下载 Artifact `SaveToday-for-iOS-unsigned-ipa`（内含 `SaveToday-for-iOS-1.0.0-unsigned.ipa`）。推送 `ios-v*` tag 时，工作流会自动创建 GitHub Release 并附上 IPA。
+- 两种方式得到的都是**未签名**包，需要用 Sideloadly、爱思助手等工具配合你的 Apple ID 自签名后安装到 iPhone（免费账号 7 天有效期）。
 
 ## 数据备份与迁移
 
-iOS App 与 Android App / 网页 PWA 使用相同的 JSON 数据格式。网页里点右上角「备份 → 复制备份」，把 JSON 粘贴到另一端的「备份 → 导入覆盖」即可迁移；两端数据默认互不影响，iOS 原生日志保存在 App 私有目录，清理 Safari 缓存不会影响它。
+iOS App 与网页 PWA 使用相同的 JSON 数据格式。网页里点右上角「备份 → 复制备份」，把 JSON 粘贴到另一端的「备份 → 导入覆盖」即可迁移；两端数据默认互不影响，iOS 原生日志保存在 App 私有目录，清理 Safari 缓存不会影响它。
 
 ## 修改网页后同步
 
