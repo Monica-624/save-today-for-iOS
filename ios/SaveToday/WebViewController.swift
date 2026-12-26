@@ -1,0 +1,383 @@
+import UIKit
+import WebKit
+
+/// 离线 WebView 容器：复用 `www/index.html` 的全部界面与逻辑，
+/// 通过 `window.SaveBridge` 提供与 Android 端一致的本地持久化、复制和提示能力。
+final class WebViewController: UIViewController {
+
+    private let bridgeName = "SaveBridge"
+    private let dataFileName = "savings_v1.json"
+    private let pageBackgroundColor = UIColor(red: 0.957, green: 0.984, blue: 0.969, alpha: 1)
+
+    private var webView: WKWebView!
+    private var dataFileURL: URL!
+    private var toastLabel: UILabel?
+    private var toastWorkItem: DispatchWorkItem?
+    private var keyboardObservers: [NSObjectProtocol] = []
+    private var fatalErrorLabel: UILabel?
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = pageBackgroundColor
+        prepareDataFile()
+        configureWebView()
+        installBridgeScript()
+        loadPage()
+        registerKeyboardNotifications()
+    }
+
+    deinit {
+        keyboardObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: bridgeName)
+    }
+
+    // MARK: - Data file
+
+    private func prepareDataFile() {
+        let fm = FileManager.default
+        var directory = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("SaveToday", isDirectory: true)
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            directory = fm.urls(for: .documentDirectory, in: .userDomainMask).first!
+        }
+        dataFileURL = directory.appendingPathComponent(dataFileName)
+    }
+
+    private func loadStoredData() -> String {
+        guard let data = try? Data(contentsOf: dataFileURL),
+              let text = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return text
+    }
+
+    private func saveStoredData(_ json: String) {
+        guard let data = json.data(using: .utf8) else { return }
+        do {
+            try data.write(to: dataFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            NSLog("SaveToday save failed: %@", error.localizedDescription)
+            showToast("保存失败，请重试")
+        }
+    }
+
+    // MARK: - WebView
+
+    private func configureWebView() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.userContentController.add(self, name: bridgeName)
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isOpaque = false
+        webView.backgroundColor = pageBackgroundColor
+        webView.scrollView.backgroundColor = pageBackgroundColor
+        // 让页面自己通过 CSS env(safe-area-inset-*) 处理刘海和底部安全区，避免系统再叠加一层内边距。
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.allowsBackForwardNavigationGestures = false
+        #if DEBUG
+        if #available(iOS 16.4, *) {
+            webView.isInspectable = true
+        }
+        #endif
+
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        self.webView = webView
+    }
+
+    private func loadPage() {
+        guard let wwwURL = Bundle.main.url(forResource: "www", withExtension: nil) else {
+            showFatalError("找不到内置网页资源目录 www")
+            return
+        }
+        let indexURL = wwwURL.appendingPathComponent("index.html")
+        guard FileManager.default.fileExists(atPath: indexURL.path) else {
+            showFatalError("找不到内置页面 www/index.html")
+            return
+        }
+        webView.loadFileURL(indexURL, allowingReadAccessTo: wwwURL)
+    }
+
+    private func showFatalError(_ message: String) {
+        fatalErrorLabel?.removeFromSuperview()
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.textColor = .darkGray
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.text = message
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+        ])
+        fatalErrorLabel = label
+    }
+
+    // MARK: - JS Bridge
+
+    /// 页面里的 `SaveBridge.loadData()` 是同步调用，而 WKWebView 的消息通道是异步的，
+    /// 因此在 documentStart 注入一份带初始数据的同步包装对象，写入时再异步通知原生落盘。
+    private func installBridgeScript() {
+        let initialData = loadStoredData()
+        let encodedData = jsStringLiteral(initialData)
+        let source = """
+        (function () {
+          var cached = \(encodedData);
+          window.SaveBridge = {
+            loadData: function () { return cached || ""; },
+            saveData: function (json) {
+              json = String(json == null ? "" : json);
+              cached = json;
+              try {
+                window.webkit.messageHandlers.SaveBridge.postMessage({ action: "saveData", json: json });
+              } catch (e) {}
+            },
+            copyText: function (text) {
+              try {
+                window.webkit.messageHandlers.SaveBridge.postMessage({ action: "copyText", text: String(text == null ? "" : text) });
+              } catch (e) {}
+            },
+            toast: function (message) {
+              try {
+                window.webkit.messageHandlers.SaveBridge.postMessage({ action: "toast", message: String(message == null ? "" : message) });
+              } catch (e) {}
+            }
+          };
+        })();
+        """
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    private func jsStringLiteral(_ value: String) -> String {
+        guard let data = try? JSONEncoder().encode(value),
+              let encoded = String(data: data, encoding: .utf8) else {
+            return "\"\""
+        }
+        return encoded
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+
+    // MARK: - Toast
+
+    private func showToast(_ message: String) {
+        guard !message.isEmpty else { return }
+        toastWorkItem?.cancel()
+        toastLabel?.removeFromSuperview()
+
+        let label = PaddingLabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = message
+        label.textColor = .white
+        label.font = .systemFont(ofSize: 14, weight: .medium)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.backgroundColor = UIColor(white: 0, alpha: 0.82)
+        label.layer.cornerRadius = 18
+        label.layer.masksToBounds = true
+        label.accessibilityIdentifier = "SaveTodayToast"
+        label.isUserInteractionEnabled = false
+        view.addSubview(label)
+
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+        ])
+        label.alpha = 0
+        view.bringSubviewToFront(label)
+        UIView.animate(withDuration: 0.2) { label.alpha = 1 }
+        toastLabel = label
+
+        let work = DispatchWorkItem { [weak self, weak label] in
+            UIView.animate(withDuration: 0.25, animations: {
+                label?.alpha = 0
+            }, completion: { _ in
+                label?.removeFromSuperview()
+            })
+            if self?.toastLabel === label {
+                self?.toastLabel = nil
+            }
+        }
+        toastWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
+    // MARK: - Keyboard
+
+    private func registerKeyboardNotifications() {
+        let center = NotificationCenter.default
+        keyboardObservers.append(center.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            self?.handleKeyboardFrameChange(note)
+        })
+        keyboardObservers.append(center.addObserver(
+            forName: UIResponder.keyboardWillHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.setBottomInset(0)
+        })
+    }
+
+    private func handleKeyboardFrameChange(_ note: Notification) {
+        guard let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else {
+            return
+        }
+        let converted = view.convert(frame, from: nil)
+        let overlap = max(0, view.bounds.maxY - converted.minY)
+        setBottomInset(overlap)
+    }
+
+    private func setBottomInset(_ height: CGFloat) {
+        let inset = max(0, height)
+        webView.scrollView.contentInset.bottom = inset
+        webView.scrollView.verticalScrollIndicatorInsets.bottom = inset
+    }
+}
+
+// MARK: - WKScriptMessageHandler
+
+extension WebViewController: WKScriptMessageHandler {
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == bridgeName,
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String else {
+            return
+        }
+        switch action {
+        case "saveData":
+            if let json = body["json"] as? String {
+                saveStoredData(json)
+            }
+        case "copyText":
+            UIPasteboard.general.string = body["text"] as? String ?? ""
+            showToast("已复制备份到剪贴板")
+        case "toast":
+            showToast(body["message"] as? String ?? "")
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - WKUIDelegate
+
+extension WebViewController: WKUIDelegate {
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = UIAlertController(title: "今日省钱", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
+        present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = UIAlertController(title: "请确认", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
+        present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        let alert = UIAlertController(title: "今日省钱", message: prompt, preferredStyle: .alert)
+        alert.addTextField { textField in
+            textField.text = defaultText
+            textField.clearButtonMode = .whileEditing
+            textField.returnKeyType = .done
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
+        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak alert] _ in
+            completionHandler(alert?.textFields?.first?.text)
+        })
+        present(alert, animated: true)
+    }
+}
+
+// MARK: - WKNavigationDelegate
+
+extension WebViewController: WKNavigationDelegate {
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        if let url = navigationAction.request.url, url.isFileURL {
+            decisionHandler(.allow)
+        } else {
+            decisionHandler(.cancel)
+        }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // 页面进程被系统回收后重新载入，并用磁盘上的最新数据重新注入桥接脚本。
+        installBridgeScript()
+        loadPage()
+    }
+}
+
+// MARK: - PaddingLabel
+
+private final class PaddingLabel: UILabel {
+
+    private let insets = UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: insets))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: size.width + insets.left + insets.right, height: size.height + insets.top + insets.bottom)
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let inner = CGSize(width: max(0, size.width - insets.left - insets.right), height: size.height)
+        let fitted = super.sizeThatFits(inner)
+        return CGSize(width: fitted.width + insets.left + insets.right, height: fitted.height + insets.top + insets.bottom)
+    }
+}

@@ -2,13 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>今日省钱</title>
   <meta name="theme-color" content="#059669" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="今日省钱" />
-  <link rel="apple-touch-icon" href="./icon-512.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <style>
@@ -22,6 +22,7 @@
       --muted: #5b756a;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -30,11 +31,15 @@
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
+      overscroll-behavior-y: none;
     }
     header {
       background: linear-gradient(135deg, #059669, #10b981);
       color: #fff;
-      padding: 14px 16px 12px;
+      padding-top: calc(14px + env(safe-area-inset-top, 0px));
+      padding-right: calc(16px + env(safe-area-inset-right, 0px));
+      padding-bottom: 12px;
+      padding-left: calc(16px + env(safe-area-inset-left, 0px));
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -60,7 +65,10 @@
     main {
       width: min(680px, 100%);
       margin: 0 auto;
-      padding: 14px 12px 28px;
+      padding-top: 14px;
+      padding-right: calc(12px + env(safe-area-inset-right, 0px));
+      padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+      padding-left: calc(12px + env(safe-area-inset-left, 0px));
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -119,7 +127,7 @@
     }
     input[type="text"]:focus { border-color: var(--accent); background: #fff; }
     .note-row { display: flex; gap: 8px; }
-    .note-row input { font-size: 14px; padding: 8px 12px; }
+    .note-row input { font-size: 16px; padding: 8px 12px; }
     .save-btn {
       flex-shrink: 0;
       padding: 0 18px;
@@ -202,7 +210,10 @@
       z-index: 50;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding-top: calc(16px + env(safe-area-inset-top, 0px));
+      padding-right: calc(16px + env(safe-area-inset-right, 0px));
+      padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      padding-left: calc(16px + env(safe-area-inset-left, 0px));
     }
     .modal.show { display: flex; }
     .dialog {

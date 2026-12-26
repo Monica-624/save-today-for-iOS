@@ -1,0 +1,84 @@
+# 今日省钱 iOS 原生壳工程
+
+把现有的离线网页应用（`docs/`）装进一个原生 **WKWebView** 壳里，行为和 Android 版保持一致：
+
+- 完全离线，**不申请任何网络权限**，不加载远程资源；
+- 页面资源打包在 App 内（`SaveToday/www/`），由 `Bundle` 本地读取；
+- 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入），结构完全沿用 Android 端的 `savings_v1.json`；
+- 原生实现了同步读取、异步保存、剪贴板复制、Toast 提示，以及网页里用到的 `alert / confirm / prompt` 弹窗；
+- 适配刘海屏/灵动岛和底部安全区（`viewport-fit=cover` + CSS `env(safe-area-inset-*)`），状态栏为绿底白字。
+
+## 目录结构
+
+```
+ios/
+├── SaveToday.xcodeproj/          # Xcode 工程（含共享 Scheme）
+├── SaveToday/
+│   ├── AppDelegate.swift
+│   ├── SceneDelegate.swift
+│   ├── WebViewController.swift   # WKWebView + SaveBridge 桥接 + 键盘/弹窗/Toast
+│   ├── Assets.xcassets/          # App 图标（已去除透明通道）、启动背景色
+│   ├── Info.plist
+│   └── www/                      # 来自 docs/ 的离线页面副本
+├── sync-web.sh                   # 把 docs/ 同步到 www/
+└── README.md
+```
+
+## 构建步骤（需要 macOS + Xcode）
+
+> ⚠️ 本仓库内没有预编译的 `.ipa`：iOS 安装包必须用 Apple 开发者证书签名，无法在没有证书的环境里直接产出可安装文件，所以提供的是可直接用 Xcode 打开的工程。
+
+1. 从 Mac App Store 安装 **Xcode**（建议 15 及以上），首次启动后安装 iOS 平台组件。
+2. 打开工程：
+   ```bash
+   open ios/SaveToday.xcodeproj
+   ```
+3. 在 Xcode 中选择 `SaveToday` target → **Signing & Capabilities**：
+   - 勾选 **Automatically manage signing**；
+   - 在 **Team** 里登录你的 Apple ID（免费个人 Team 即可）；
+   - 如果 `com.guian.savetoday` 这个 Bundle Identifier 被占用，改成例如 `com.你的名字.savetoday`。
+4. 连接 iPhone（需 iOS 15 及以上），选择设备后点击 **Run**。首次安装后需在手机「设置 → 通用 → VPN 与设备管理」中信任你的开发者证书。
+   - 免费个人 Team 签名的 App 有效期 7 天，到期重新运行即可；
+   - 付费开发者账号可导出 `.ipa`、TestFlight 或上架，签名有效期一年。
+5. 也可以在模拟器中直接运行（不需要 Team）：
+   ```bash
+   cd ios
+   xcodebuild -project SaveToday.xcodeproj -scheme SaveToday \
+     -configuration Debug -sdk iphonesimulator \
+     -derivedDataPath build build
+   ```
+
+### 命令行归档（可选）
+
+```bash
+cd ios
+xcodebuild -project SaveToday.xcodeproj -scheme SaveToday \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/SaveToday.xcarchive archive \
+  DEVELOPMENT_TEAM=你的TEAMID
+```
+
+归档完成后在 Xcode 的 **Organizer** 中选择 *Distribute App* 导出 IPA。
+
+### 没有 Mac / Xcode？用 GitHub Actions 构建未签名 IPA
+
+仓库包含 `.github/workflows/ios-unsigned-ipa.yml`。在 GitHub 仓库页面进入 **Actions → Build iOS Unsigned IPA → Run workflow**，等待完成后下载 Artifact `SaveToday-unsigned-ipa`（内含 `SaveToday-unsigned.ipa`）。这是**未签名**包，需要用 Sideloadly、爱思助手等工具配合你的 Apple ID 自签名后安装到 iPhone（免费账号 7 天有效期）。
+
+## 数据备份与迁移
+
+iOS App 与 Android App / 网页 PWA 使用相同的 JSON 数据格式。网页里点右上角「备份 → 复制备份」，把 JSON 粘贴到另一端的「备份 → 导入覆盖」即可迁移；两端数据默认互不影响，iOS 原生日志保存在 App 私有目录，清理 Safari 缓存不会影响它。
+
+## 修改网页后同步
+
+`ios/SaveToday/www/` 是 `docs/` 的副本。改完 `docs/index.html` 等文件后执行：
+
+```bash
+bash ios/sync-web.sh
+```
+
+## 说明与验证状态
+
+- 已在 **Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）** 上实际构建并运行：页面显示正常；原生读取 `savings_v1.json` 后正确渲染已有账目；通过页面保存按钮写入新账目后，数据成功落盘到 App 私有目录；`Release` 真机（`iphoneos`）无签名构建也通过。
+- 尚未在你的 Apple ID 签名后安装到真机，验证签名、真机安全区和键盘表现需要在第 4 步运行到设备后确认。
+- 第一次用 Xcode 打开时如提示“需要更新到推荐的设置”，直接确认即可；不要删除 `www` 文件夹资源。
+- 网页端（PWA）也同步做了 iOS 适配：`viewport-fit=cover`、安全区 padding、`apple-touch-icon`、`black-translucent` 状态栏样式、输入框字号 16px 防止聚焦自动缩放。
