@@ -5,6 +5,8 @@
 这是 [NebulaXH/save-today](https://github.com/NebulaXH/save-today) 的 iOS 适配分支（非官方，已获原作者授权）。
 原项目是 Android 原生 App + 网页 PWA；本分支只保留 **iOS 原生 App** 和 **网页端 PWA**，不再包含 Android 源码与 APK，并继续打磨 iOS 体验。
 
+> 🌐 **在线网页版（PWA）**：<https://monica-624.github.io/save-today-for-iOS/> — 用 iPhone 的 Safari 打开 → 点「分享」→「添加到主屏幕」。
+
 <p align="center">
   <img src="./docs/ios-preview.jpg" width="320" alt="今日省钱 iOS 版运行截图">
 </p>
@@ -88,7 +90,14 @@ iPhone 需 iOS 15 及以上。
 
 ### 只想快速体验：网页版 PWA
 
-`docs/` 里保留了网页版，可以部署到 GitHub Pages 等 HTTPS 静态托管，然后用 Safari 打开并点 **分享 → 添加到主屏幕**。
+网页版已部署到 GitHub Pages：**<https://monica-624.github.io/save-today-for-iOS/>**
+
+1. 用 iPhone 的 **Safari** 打开上面的链接（不要用微信等 App 的内置浏览器）。
+2. 点底部工具栏的 **分享** 按钮（方框带向上箭头）。
+3. 在分享菜单里下滑，选择 **添加到主屏幕**，再点 **添加**。
+4. 回到主屏幕，从「今日省钱」图标打开即可；首次打开后支持离线使用。
+
+网页版源码在 `docs/`；向 `main` 分支推送 `docs/` 的改动后，GitHub Pages 会自动重新部署。
 
 ```bash
 # 本地预览网页版
