@@ -129,19 +129,6 @@ python3 -m http.server 8000 -d docs
 - v1.1.0 的 `Release` 真机（`iphoneos`）无签名构建通过；v1.0.0 已在真机上通过 Xcode 签名运行，v1.1.0 真机安装后建议自行确认键盘、安全区和数据迁移表现。
 - 真机安装后如遇到签名、网络、数据迁移问题，先看 [ios/README.md](./ios/README.md) 的「说明与验证状态」。
 
-## 📦 发布新版本
-
-维护者发版流程：
-
-1. 把 `ios/SaveToday.xcodeproj` 里的 `MARKETING_VERSION` 改成新版本号（例如下一个版本 `1.2.0`）并提交。
-2. 打 tag 并推送：
-   ```bash
-   git tag ios-v1.2.0
-   git push origin ios-v1.2.0
-   ```
-3. GitHub Actions 会构建未签名 IPA，并自动创建同名 Release，附上 `SaveToday-for-iOS-1.2.0-unsigned.ipa` 和 GitHub 自动生成的 `Source code (zip)`。tag 名必须与工程版本号一致（`ios-v<版本号>`）。
-4. 在 Actions 页面手动运行 **Build iOS Unsigned IPA → Run workflow** 只会上传 Artifact，不会创建 Release。
-
 ## 🗺️ 下一步
 
 - [x] 编辑已有记录、删除撤销
