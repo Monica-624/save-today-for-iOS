@@ -118,8 +118,6 @@ python3 -m http.server 8000 -d docs
 - `Release` 真机（`iphoneos`）无签名构建通过；也已在真机上通过 Xcode 签名运行。
 - 真机安装后如遇到签名、网络、数据迁移问题，先看 [ios/README.md](./ios/README.md) 的「说明与验证状态」。
 
-Run workflow** 只会上传 Artifact，不会创建 Release。
-
 ## 🗺️ 下一步
 
 - [ ] 编辑已有记录、删除撤销
