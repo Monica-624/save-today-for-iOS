@@ -79,6 +79,6 @@ bash ios/sync-web.sh
 ## 说明与验证状态
 
 - 已在 **Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）** 上实际构建并运行：页面显示正常；原生读取 `savings_v1.json` 后正确渲染已有账目；通过页面保存按钮写入新账目后，数据成功落盘到 App 私有目录；`Release` 真机（`iphoneos`）无签名构建也通过。
-- 尚未在你的 Apple ID 签名后安装到真机，验证签名、真机安全区和键盘表现需要在第 4 步运行到设备后确认。
+- 已通过 Xcode 在真机（免费 Apple ID 个人 Team）签名安装并成功运行；其他机型的安全区、键盘表现等细节仍建议自行确认。
 - 第一次用 Xcode 打开时如提示“需要更新到推荐的设置”，直接确认即可；不要删除 `www` 文件夹资源。
 - 网页端（PWA）也同步做了 iOS 适配：`viewport-fit=cover`、安全区 padding、`apple-touch-icon`、`black-translucent` 状态栏样式、输入框字号 16px 防止聚焦自动缩放。

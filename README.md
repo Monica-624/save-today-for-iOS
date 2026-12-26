@@ -1,59 +1,126 @@
-# 今日省钱 · 精神消费省钱罐 🧋💰
+# 今日省钱 · iOS 版 🧋💰
 
-> **由星宝（DeepSeek）与汐宝（Gemini）共同为云宝和朋友们一起制作 ✨**
+> 忍住没买 = 精神消费 + 钱还在兜里。
 
-一个只记录**「没花出去的钱」**的极简离线省钱小账本。  
-今天想喝奶茶、想点咖啡、想凑单外卖——想了想忍住没买，就在这里记一笔：**商品名 + 金额 + 忍住的原因**。  
-钱没从钱包里流走，但账本上多了一笔「省下」，就当今天这杯**精神上已经喝到啦**！
+这是 [NebulaXH/save-today](https://github.com/NebulaXH/save-today) 的个人 iOS 适配分支（非官方）。
+原项目是 Android 原生 App + 网页 PWA；这个分支补上了一个可以在 iPhone 上离线运行的原生 App，并继续打磨 iOS 体验。
+
+<p align="center">
+  <img src="./docs/ios-preview.jpg" width="320" alt="今日省钱 iOS 版运行截图">
+</p>
+
+## ✨ 这个分支做了什么
+
+- **原生 iOS App**：Swift + UIKit + WKWebView，页面资源打包进 App，完全离线加载。
+- **App 私有存储**：账本 JSON 保存在 `Application Support/SaveToday/savings_v1.json`，和 Android 端格式一致，不依赖浏览器缓存。
+- **原生能力补齐**：同步读取 / 异步写入桥接、剪贴板复制、Toast 提示、`alert / confirm / prompt` 弹窗。
+- **iPhone 体验适配**：刘海屏 / 灵动岛 / 底部安全区、绿底白字状态栏、iOS 桌面图标、16px 输入字号（避免聚焦自动放大）。
+- **保留原项目**：Android 源码、APK 和 `docs/` 里的 PWA 网页版都在，功能和数据格式继续沿用原项目。
+
+## 📒 能记什么
+
+- **一句话记账**：输入 `蜜雪冰城奶茶 8块`、`瑞幸热咖啡 9.9`，自动拆出商品名和金额。
+- **快捷标签**：蜜雪 ¥8、瑞幸 ¥9.9、奶茶 ¥16、外卖 ¥25、剁手 ¥50，一键填入。
+- **汇总与明细**：本月已省、今日已省、累计笔数，按天分组并显示当天合计。
+- **趣味换算**：把省下来的钱换算成「精神蜜雪冰城」「加鸡腿套餐」……
+- **可改名的账本**：点顶部标题就能改成自己喜欢的名字。
+- **JSON 备份 / 恢复**：右上角「备份」可以复制备份文本，新设备粘贴后「导入覆盖」恢复。
+- **纯本地离线**：不用登录，没有账号、广告或后端服务。
+
+> 当前版本支持删除单条记录（带确认），暂不支持编辑已有记录。
+
+## 🚀 安装到 iPhone
+
+环境：macOS + Xcode 15 或更高；iPhone 需 iOS 15 及以上。
+
+### 推荐：用 Xcode 直接运行
+
+1. 克隆仓库并用 Xcode 打开工程：
+
+   ```bash
+   git clone https://github.com/Monica-624/save-today-for-iOS.git
+   cd save-today-for-iOS
+   open ios/SaveToday.xcodeproj
+   ```
+
+2. 在 Xcode 左侧选中 `SaveToday` target，进入 **Signing & Capabilities**：
+   - 勾选 **Automatically manage signing**；
+   - **Team** 选你的 Apple ID（可在 Xcode → Settings → Accounts 登录，免费账号即可）；
+   - 如果 `com.guian.savetoday` 被占用，换成自己的 Bundle Identifier，例如 `com.你的名字.savetoday`。
+3. 用数据线连接 iPhone、解锁并点「信任此电脑」。
+   - iOS 16 及以上需要打开 **设置 → 隐私与安全性 → 开发者模式** 并重启；如果找不到这个选项，先用 Xcode 连接一次设备。
+4. 在 Xcode 顶部选择你的 iPhone，按 **⌘R** 运行。
+5. 首次打开如提示需要信任开发者：**设置 → 通用 → VPN 与设备管理** → 信任对应的 Apple Development 证书。
+
+> 免费 Apple ID 签名 **7 天有效**，到期后在 Xcode 里重新 Run 一次即可续期（不要卸载 App，数据会保留；卸载会连同本地账本一起删除，请先备份）。
+> 仓库不会提交个人 Team ID，你需要按第 2 步选择自己的 Team。
+
+### 没有 Mac？用 GitHub Actions 构建未签名 IPA
+
+1. 打开你 fork 的 **Actions**；如果提示工作流未启用，先点击启用；
+2. 选择 **Build iOS Unsigned IPA → Run workflow**；
+3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-unsigned-ipa`，解压得到 `SaveToday-unsigned.ipa`；
+4. 用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名，再安装到 iPhone。
+
+> 这是**未签名**的 IPA，不能直接双击安装，需要自己签名；免费账号签名同样 7 天有效。
+
+### 只想快速体验：网页版 PWA
+
+`docs/` 里保留了网页版，可以部署到 GitHub Pages 等 HTTPS 静态托管，然后用 Safari 打开并点 **分享 → 添加到主屏幕**。
+
+```bash
+# 本地预览网页版
+python3 -m http.server 8000 -d docs
+```
+
+> 网页版数据存在浏览器的 `localStorage` 中，和原生 App 的私有文件相互独立；如需迁移，用「备份 → 复制备份 / 导入覆盖」。
+
+## 💾 数据与备份
+
+- iOS 原生 App：`Application Support/SaveToday/savings_v1.json`（App 沙盒内的私有文件）
+- 网页 PWA：`localStorage["guian_save_today_v1"]`
+- 备份文件是同一份 JSON 结构：`{ version, title, entries }`，每条记录包含 `id / name / amount / note / dayKey / ts`。
+- 换手机或重装前，点右上角 **「备份」→「📋 复制备份」** 保存文本；在新设备粘贴后点 **「📥 导入覆盖」**。
+- **「导入覆盖」会直接替换当前全部数据**，操作前记得先备份。
+
+## 📁 项目结构
+
+```text
+.
+├── ios/                         # 原生 iOS 工程（本分支主要维护）
+│   ├── SaveToday.xcodeproj/     # Xcode 工程（含共享 Scheme）
+│   ├── SaveToday/               # Swift 源码、Info.plist、Assets、www
+│   ├── sync-web.sh              # 把 docs/ 同步到 App 内置的 www/
+│   └── README.md                # iOS 构建与验证细节
+├── docs/                        # 网页版 PWA 源码（也是 iOS 内置页面的源文件）
+├── android/                     # 原项目 Android 原生源码（保留）
+├── dist/                        # 原项目 Android 安装包（保留）
+└── .github/workflows/           # GitHub Actions：构建未签名 IPA
+```
+
+- `ios/SaveToday/www/` 是 `docs/` 的副本。改完网页后执行 `bash ios/sync-web.sh`；不要只改副本，否则下次同步会被覆盖。
+- 更详细的签名、命令行归档说明见 [ios/README.md](./ios/README.md)。
+
+## 🛠️ 构建与验证
+
+- 已在 **Xcode 27.3 + iPhone 18 Pro 模拟器（iOS 27.3）** 上实际构建并运行：页面显示、安全区适配正常；原生桥接能读取 `savings_v1.json` 并渲染已有账目；通过页面保存按钮写入新账目后成功落盘。
+- `Release` 真机（`iphoneos`）无签名构建通过；也已在真机上通过 Xcode 签名运行。
+- 真机安装后如遇到签名、网络、数据迁移问题，先看 [ios/README.md](./ios/README.md) 的「说明与验证状态」。
+
+## 🗺️ 下一步
+
+- [ ] 编辑已有记录、删除撤销
+- [ ] 更安全的导入：格式校验、预览、合并 / 覆盖可选，并支持导出 CSV
+- [ ] 历史月份切换与近 6 个月趋势
+- [ ] iOS 小组件 / 快捷指令 / 可选提醒
+- [ ] 可选 iCloud 备份
+
+> 暂不做：登录、社交、广告、复杂预算。
 
 ---
 
-## ✨ 功能亮点
+## 🙏 致谢
 
-- **纯本地离线 · 隐私零打扰**：所有账目仅保存在你自己的手机本地（安卓端存为私有文件 `savings_v1.json`，iOS 原生端存为 `Application Support/SaveToday/savings_v1.json`，网页/PWA 端存为浏览器本地存储），**不联网、不上传、零广告、无后端依赖**。
-- **一句话智能记账**：输入 `蜜雪冰城奶茶 8块` 或 `天气好冷想喝杯瑞幸热咖啡9.9`，自动拆出商品名与金额；附带常用快捷标签一键填充。
-- **按月汇总 + 按天流水**：首页大字展示「本月已省」、今日已省与累计笔数，下面按日期清晰分组，支持删改。
-- **趣味换算激励**：把省下的小钱换算成「等于免费喝了 X 杯精神蜜雪冰城」「多出 X 份加鸡腿豪华套餐」「吃 X 顿火锅」。
-- **自由改名 & 备份恢复**：点击顶部标题即可把账本改成你喜欢的名字；支持一键复制导出 JSON 备份与粘贴导入恢复。
-
----
-
-## 📱 使用方法
-
-### 方式一：iPhone / iOS 用户（推荐 PWA 添加到主屏幕）
-1. 用苹果自带的 **Safari 浏览器**打开在线页面：  
-   👉 **https://nebulaxh.github.io/save-today/**
-2. 点击 Safari 底部中间的 **「分享」** 按钮；
-3. 下滑选择 **「添加到主屏幕」** → 点击右上角 **「添加」**；
-4. 桌面上会出现专属图标，点击即可像独立 App 一样全屏打开，断网也能离线记账！
-> 💡 提示：请用 Safari 打开，不要直接在微信/QQ 内置浏览器里操作「添加到主屏幕」。PWA 已适配刘海屏安全区、独立状态栏和 iOS 桌面图标；想要更像原生 App 的本地私有存储，可使用下面的 iOS 原生工程。
-
-### 方式二：iOS 原生 App（Mac + Xcode，或用 GitHub Actions 构建）
-1. 本仓库已包含原生 iOS 壳工程 [`ios/SaveToday.xcodeproj`](./ios/SaveToday.xcodeproj)，使用 WKWebView 离线加载页面，数据存 App 私有文件，体验与安卓版一致；
-2. 用 Xcode 打开工程 → 在 Signing & Capabilities 选择你的 Apple ID Team → 连接 iPhone 运行即可（免费 Team 签名 7 天有效，到期重新运行）；
-3. 详细步骤、命令行归档和注意事项见 [ios/README.md](./ios/README.md)。
-> 说明：由于 iOS 安装包需要开发者证书签名，仓库不提供预编译 IPA。没有 Mac 也可以在 GitHub **Actions → Build iOS Unsigned IPA** 下载未签名 IPA，再用 Sideloadly 等工具自签名安装；详见 [`ios/README.md`](./ios/README.md)。
-
-### 方式三：Android 用户（安装独立 APK）
-1. 前往本仓库 [`dist/今日省钱.apk`](./dist/今日省钱.apk) 下载安装包（约 398 KB，**零联网权限**）；
-2. 在手机上点击安装（若系统提示未知来源，允许本次安装即可）；
-3. 打开即用，数据保存在系统私有存储中，平时清理浏览器缓存也不会丢失。
-
-### 日常怎么记一笔？
-- 在输入框直接写一句话，例如：`蜜雪冰城奶茶 8块`、`瑞幸热咖啡9.9`、`夜宵外卖 25元`；
-- 备注栏可选填（例如：`忍住没点，当喝过了`）；
-- 点击 **`✅ 省下了`** 即可记入当天明细并刷新本月总计；
-- 换手机或重装前，点右上角 **「备份」→「📋 复制备份」** 保存 JSON 文本，在新设备粘贴点 **「📥 导入覆盖」** 即可还原。
-
----
-
-## 🛠️ 源码与构建说明
-
-- `docs/`：静态 PWA 前端页面（[index.html](./docs/index.html)、[manifest.webmanifest](./docs/manifest.webmanifest)、[sw.js](./docs/sw.js)），可直接托管于 GitHub Pages / Cloudflare Pages 等任意 HTTPS 静态服务。
-- `android/`：Android 原生 WebView 离线壳工程（纯 JDK 17 + Android SDK build-tools 34 编译，无重型第三方依赖，使用 `SaveBridge` 持久化读写 `savings_v1.json`）。
-- `ios/`：iOS 原生 WKWebView 离线壳工程（Swift + UIKit，Xcode 工程文件已生成，`window.SaveBridge` 注入同步读取/异步写入桥接，数据写入 `Application Support/SaveToday/savings_v1.json`；详细说明见 [`ios/README.md`](./ios/README.md)）。
-- `dist/今日省钱.apk`：已签名的最新安卓安装包（`v1.0.1`）。
-
----
-
-Made with ❤️ by **星宝 & 汐宝** (for 云宝 & friends)
+- 原项目：[NebulaXH/save-today](https://github.com/NebulaXH/save-today)
+- 原项目作者：星宝（DeepSeek）& 汐宝（Gemini），为云宝和朋友们制作 ❤️
+- 本分支：[Monica-624/save-today-for-iOS](https://github.com/Monica-624/save-today-for-iOS)，非官方 iOS 适配版
