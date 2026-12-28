@@ -113,6 +113,7 @@
     .record.fail .record-amt { color: var(--warm); }
     .type-tag { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
     .type-tag.fail { background: #ffedd5; color: #b45309; border-color: var(--warm-border); }
+    .type-tag.muted { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; }
     .icon-btn { flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-size: 15px; line-height: 1; color: var(--muted); }
     .empty { text-align: center; padding: 26px 16px; color: var(--muted); font-size: 13px; background: rgba(255, 255, 255, 0.72); border: 1px dashed var(--border); border-radius: 14px; line-height: 1.7; }
     .goal-mini { width: 100%; text-align: left; border: 1px solid var(--border); border-radius: 15px; background: #fff; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; box-shadow: 0 3px 12px rgba(16, 185, 129, 0.05); }
@@ -248,6 +249,12 @@
     .option-card small { flex-basis: 100%; font-weight: 400; color: var(--muted); font-size: 10.5px; }
     .option-card .opt-right { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 500; }
     .option-card .opt-right b { color: var(--text); }
+    .seg-group { display: flex; gap: 6px; }
+    .seg-opt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--border); border-radius: 10px; padding: 7px 8px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; background: #fff; }
+    .seg-opt:has(input:checked) { border-color: var(--accent); background: #f0fdf4; color: var(--accent-dark); }
+    .seg-opt input { accent-color: var(--accent-dark); margin: 0; }
+    .guard-callout { font-size: 13px; line-height: 1.65; color: var(--warm); background: var(--warm-bg); border: 1px dashed var(--warm-border); border-radius: 12px; padding: 10px 12px; }
+    .guard-callout b { color: #92400e; }
     .start-time-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); font-weight: 700; }
     .start-time-row input { width: 190px; font-size: 12px; padding: 5px 8px; min-height: 34px; }
     .section-note { font-size: 11px; color: var(--muted); line-height: 1.6; }
@@ -355,6 +362,7 @@
   <div class="overlay modal-overlay" id="backupOverlay" aria-hidden="true"></div>
   <div class="overlay modal-overlay" id="goalHistoryOverlay" aria-hidden="true"></div>
   <div class="overlay modal-overlay" id="renameOverlay" aria-hidden="true"></div>
+  <div class="overlay modal-overlay" id="guardOverlay" aria-hidden="true"></div>
 
   <div class="toast" id="undoToast" hidden role="status" aria-live="polite">
     <span class="toast-main" id="undoToastText"></span>
@@ -370,6 +378,10 @@
 
     const LS_KEY = "guian_save_today_v1";
     const STORE_VERSION = 2;
+    const MAX_AMOUNT_CENTS = 99999999999;
+    const MAX_ENTRIES = 5000;
+    const MAX_GOALS = 200;
+    const MAX_BACKUP_CHARS = 1000000;
     const $ = (id) => document.getElementById(id);
 
     function round2(n) {
@@ -398,6 +410,17 @@
     function pad2(n) { return String(n).padStart(2, "0"); }
     function localDateStr(d = new Date()) {
       return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+    }
+    function isValidDateKey(value) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const y = Number(value.slice(0, 4)), m = Number(value.slice(5, 7)), d = Number(value.slice(8, 10));
+      const dt = new Date(y, m - 1, d);
+      return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+    }
+    function isValidTimestamp(value) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) return false;
+      if (!isValidDateKey(value.slice(0, 10))) return false;
+      return Number.isFinite(Date.parse(value));
     }
     function fmtTime(iso) {
       try {
@@ -468,6 +491,8 @@
         note: typeof e.note === "string" ? e.note.slice(0, 140) : "",
         dayKey,
         ts: new Date(ts).toISOString(),
+        excludeFromGoal: !!e.excludeFromGoal,
+        goalGuardConfirmed: !!e.goalGuardConfirmed,
       };
     }
 
@@ -518,45 +543,118 @@
     function normalizeLoadedStore(p) {
       if (!p || typeof p !== "object") return null;
       if (!Array.isArray(p.entries)) return null;
+      const version = Number(p.version);
+      if (Number.isFinite(version) && version > STORE_VERSION) return null;
       return {
         version: STORE_VERSION,
         title: typeof p.title === "string" && p.title.trim() ? p.title.trim().slice(0, 20) : "今日省钱",
         entries: p.entries.map(coerceEntry).filter(Boolean),
         goals: Array.isArray(p.goals) ? p.goals.map(coerceGoal).filter(Boolean) : [],
         snapshots: Array.isArray(p.snapshots) ? p.snapshots.map(coerceSnapshot).filter(Boolean).slice(0, 3) : [],
+        revision: Math.max(0, Math.round(Number(p.revision) || 0)),
+        updatedAt: isValidTimestamp(p.updatedAt) ? new Date(p.updatedAt).toISOString() : null,
       };
     }
 
-    function loadStore() {
-      let nativeRaw = "", localRaw = "";
-      try {
-        if (window.SaveBridge && typeof window.SaveBridge.loadData === "function") nativeRaw = window.SaveBridge.loadData() || "";
-      } catch {}
-      try { localRaw = localStorage.getItem(LS_KEY) || ""; } catch {}
-      for (const raw of [nativeRaw, localRaw]) {
-        if (!raw) continue;
-        try {
-          const p = JSON.parse(raw);
-          const normalized = normalizeLoadedStore(p);
-          if (normalized) return normalized;
-        } catch {}
-      }
-      return { version: STORE_VERSION, title: "今日省钱", entries: [], goals: [], snapshots: [] };
+    function storeIsNewer(a, b) {
+      const ar = Number(a.revision) || 0, br = Number(b.revision) || 0;
+      if (ar !== br) return ar > br;
+      return (Date.parse(a.updatedAt) || 0) > (Date.parse(b.updatedAt) || 0);
     }
 
+    function loadStoreFromSources(nativeInfo, localRaw) {
+      const notices = [];
+      let nativeStore = null, localStore = null;
+      const info = nativeInfo && typeof nativeInfo === "object" ? nativeInfo : {};
+      const state = info.state || "missing";
+      if (state === "corrupt") notices.push("本机账本文件损坏，已尝试从网页副本恢复。");
+      else if (state === "readFailed") notices.push("读取失败：本机账本无法读取，已尝试从网页副本恢复。");
+      else if (state === "ok" && info.raw) {
+        try {
+          nativeStore = normalizeLoadedStore(JSON.parse(info.raw));
+          if (!nativeStore) notices.push("本机账本文件损坏或版本不支持，未使用。");
+        } catch { notices.push("本机账本文件损坏，无法解析。"); }
+      }
+      if (localRaw) {
+        try {
+          localStore = normalizeLoadedStore(JSON.parse(localRaw));
+          if (!localStore) notices.push("网页副本损坏或版本不支持，未使用。");
+        } catch { notices.push("网页副本损坏，无法解析。"); }
+      }
+      let chosen = null;
+      if (nativeStore && localStore) chosen = storeIsNewer(localStore, nativeStore) ? localStore : nativeStore;
+      else chosen = nativeStore || localStore;
+      if (!chosen) chosen = { version: STORE_VERSION, title: "今日省钱", entries: [], goals: [], snapshots: [], revision: 0, updatedAt: null };
+      return { store: chosen, notice: notices.join(" ") };
+    }
+
+    let pendingLoadNotice = "";
+    function loadStore() {
+      let info = { state: "missing", raw: "" };
+      try {
+        const bridge = window.SaveBridge;
+        if (bridge && typeof bridge.loadInfo === "function") {
+          const r = bridge.loadInfo();
+          if (r && typeof r === "object") info = { state: r.state || "missing", raw: r.raw || "", message: r.message || "" };
+        } else if (bridge && typeof bridge.loadData === "function") {
+          const raw = bridge.loadData() || "";
+          info = { state: raw ? "ok" : "missing", raw };
+        }
+      } catch (err) { info = { state: "readFailed", raw: "", message: String(err) }; }
+      let localRaw = "";
+      try { localRaw = localStorage.getItem(LS_KEY) || ""; } catch {}
+      const result = loadStoreFromSources(info, localRaw);
+      pendingLoadNotice = result.notice || "";
+      return result.store;
+    }
+
+    let revisionCounter = 0;
     let store = loadStore();
+    revisionCounter = Number(store.revision) || 0;
     let currentTab = "home";
     let viewMonth = currentMonthKey();
     let editingId = null;
     let goalDialog = null;
     let pendingImport = null;
 
+    function reportSaveFailure(result) {
+      let msg = "保存失败：网页副本也未能写入。请立即导出备份。";
+      if (result && result.localOk) msg = "本机文件保存失败，已保留网页副本。请导出备份，避免丢失。";
+      else if (result && result.nativeOk) msg = "网页副本未能写入，本机文件已保存。建议导出备份。";
+      showToast(msg, { ms: 6000, actionLabel: "导出备份", onAction: openBackup });
+    }
+
     function saveStore() {
+      revisionCounter = Math.max(revisionCounter, Number(store.revision) || 0) + 1;
+      store.revision = revisionCounter;
+      store.updatedAt = new Date().toISOString();
       const json = JSON.stringify(store);
-      try {
-        if (window.SaveBridge && typeof window.SaveBridge.saveData === "function") window.SaveBridge.saveData(json);
-      } catch {}
-      try { localStorage.setItem(LS_KEY, json); } catch {}
+      let localOk = false;
+      try { localStorage.setItem(LS_KEY, json); localOk = true; } catch {}
+      let bridged = false;
+      let pending;
+      if (window.SaveBridge && typeof window.SaveBridge.saveData === "function") {
+        bridged = true;
+        try { pending = window.SaveBridge.saveData(json); }
+        catch (err) { pending = Promise.resolve({ ok: false, error: String(err) }); }
+      }
+      return Promise.resolve(pending).then(
+        (res) => {
+          const nativeOk = bridged ? (res === undefined || res === true || (res && res.ok === true)) : true;
+          const result = { ok: localOk && nativeOk, localOk, nativeOk, bridged };
+          if (!result.ok) reportSaveFailure(result);
+          return result;
+        },
+        (err) => {
+          const result = { ok: false, localOk, nativeOk: false, bridged, error: String(err) };
+          reportSaveFailure(result);
+          return result;
+        }
+      );
+    }
+
+    function notifyWhenSaved(promise, message) {
+      if (promise && typeof promise.then === "function") promise.then((res) => { if (res && res.ok) notify(message); });
     }
 
     let toastTimer = 0, toastActionHandler = null;
@@ -602,36 +700,38 @@
     }
 
     function parseSavingsInput(rawText) {
-      const raw = String(rawText || "").trim();
+      let raw = String(rawText || "").trim();
       if (!raw) return { ok: false, error: "请输入省下的东西和金额，例如：蜜雪冰城奶茶 8块" };
-      const num = "(\\d+(?:\\.\\d+)?)";
-      const patterns = [
-        new RegExp("[¥￥]\\s*" + num, "g"),
-        new RegExp(num + "\\s*(?:块钱|元钱|块|元|rmb)", "gi"),
-        new RegExp("(?:^|[\\s,，:：])" + num + "(?=$|[\\s,，。.!！?？])", "g"),
-      ];
+      raw = raw.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 65248));
+      if (/(?:^|[^\w])[-−－]\s*[¥￥]?\s*\d/.test(raw)) return { ok: false, error: "金额不能是负数，请输入大于 0 的金额" };
+      const candidate = /[¥￥]?\s*(\d[\d,，.]*)(?:\s*(块钱|元钱|块|元|rmb(?!\w)))?/gi;
       let hit = null;
-      for (const re of patterns) {
-        let m;
-        while ((m = re.exec(raw)) !== null) {
-          const number = m[1];
-          const start = m.index + m[0].indexOf(number);
-          hit = { number, start, end: start + number.length };
-          break;
+      let m;
+      while ((m = candidate.exec(raw)) !== null) {
+        const hasCurrency = /^[¥￥]/.test(m[0].trim());
+        const hasUnit = !!m[2];
+        const end = m.index + m[0].length;
+        if (!hasCurrency && !hasUnit && end < raw.length && !/^[\s,，。.!！?？:：;；、]/.test(raw.slice(end))) {
+          continue;
         }
-        if (hit) break;
+        hit = { token: m[1], start: m.index, end };
+        break;
       }
       if (!hit) return { ok: false, error: "没识别到金额数字，试试「蜜雪冰城奶茶 8块」" };
-      if (hit.number.includes(".") && hit.number.split(".")[1].length > 2) {
+      const token = hit.token.replace(/[,，.]+$/, "").replace(/，/g, ",");
+      if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(token)) {
+        return { ok: false, error: "金额格式不对，千位请用 1,200 这样的写法" };
+      }
+      if (token.includes(".") && token.split(".")[1].length > 2) {
         return { ok: false, error: "金额最多保留两位小数，例如 8.50 元" };
       }
-      const amountCents = Math.round(Number(hit.number) * 100);
+      const amountCents = Math.round(Number(token.replace(/,/g, "")) * 100);
       if (!Number.isFinite(amountCents) || amountCents <= 0) return { ok: false, error: "金额必须大于 0" };
-      if (amountCents > 99999999999) return { ok: false, error: "金额太大啦" };
+      if (amountCents > MAX_AMOUNT_CENTS) return { ok: false, error: "金额太大啦" };
       let before = raw.slice(0, hit.start).trim();
       let after = raw.slice(hit.end).trim();
       after = after.replace(/^(?:块钱|元钱|块|元|rmb)\s*/i, "").trim();
-      before = before.replace(/[，,：:\-—]+$/g, "").trim();
+      before = before.replace(/[，,：:\-—]+$/g, "").replace(/[¥￥]\s*$/g, "").trim();
       after = after.replace(/^[，,：:\-—]+/g, "").trim();
       let name = before;
       let note = after;
@@ -662,7 +762,7 @@
       return `<article class="record ${fail ? "fail" : ""}" data-id="${esc(e.id)}">
         <div class="record-icon">${emoji}</div>
         <div class="record-main">
-          <div class="record-line"><span class="type-tag ${fail ? "fail" : ""}">${fail ? "没忍住" : "省下了"}</span><span class="record-name">${esc(e.name)}</span></div>
+          <div class="record-line"><span class="type-tag ${fail ? "fail" : ""}">${fail ? "没忍住" : "省下了"}</span>${e.excludeFromGoal ? `<span class="type-tag muted">不计目标</span>` : ""}<span class="record-name">${esc(e.name)}</span></div>
           <div class="record-meta">${esc(meta || "今天")}</div>
         </div>
         <div class="record-amt">${amountText}</div>
@@ -676,9 +776,16 @@
     function goalStats(goal) {
       const targetCents = centsOf(goal.targetAmount);
       const startCents = centsOf(goal.startAmount || 0);
+      if (goal.status === "completed") {
+        const achievedCents = centsOf(goal.achievedAmount != null ? goal.achievedAmount : goal.targetAmount);
+        const remainingCents = targetCents - achievedCents;
+        const pct = achievedCents <= 0 ? 0 : Math.min(100, Math.floor((achievedCents * 100) / targetCents));
+        return { targetCents, startCents, achievedCents, remainingCents, pct, reached: achievedCents >= targetCents };
+      }
       const startMs = Date.parse(goal.startedAt);
       let delta = 0;
       for (const e of store.entries) {
+        if (e.excludeFromGoal) continue;
         if (Date.parse(e.ts) >= startMs) delta += eCents(e);
       }
       const achievedCents = startCents + delta;
@@ -687,7 +794,7 @@
       return { targetCents, startCents, achievedCents, remainingCents, pct, reached: achievedCents >= targetCents };
     }
     function netBeforeTs(tsMs) {
-      return sumCents(store.entries.filter((e) => Date.parse(e.ts) < tsMs));
+      return sumCents(store.entries.filter((e) => !e.excludeFromGoal && Date.parse(e.ts) < tsMs));
     }
     function parseDateTimeLocal(value) {
       const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
@@ -894,20 +1001,79 @@
       document.querySelectorAll(".overlay.show").forEach(closeOverlay);
     }
 
+    function checkGoalGuard(name, amountCents) {
+      const g = activeGoal();
+      const st = g ? goalStats(g) : null;
+      const hitsGoalBurst = !!(g && !st.reached && amountCents >= 50000 && amountCents >= st.remainingCents);
+      const isBigTicket = amountCents > 100000;
+      if (!hitsGoalBurst && !isBigTicket) return null;
+      const cleanItem = String(name || "").toLowerCase().replace(/\s+/g, "");
+      const cleanGoal = g ? String(g.name || "").toLowerCase().replace(/\s+/g, "") : "";
+      const nameMatches = !!(cleanGoal && cleanItem && (cleanItem.includes(cleanGoal) || cleanGoal.includes(cleanItem)));
+      return { g, st, hitsGoalBurst, isBigTicket, nameMatches, amountCents, name };
+    }
+
+    function openGuardModal(guard, onDecide) {
+      const ov = $("guardOverlay");
+      const hasUnreachedGoal = !!(guard.g && guard.st && !guard.st.reached);
+      let lead = "";
+      if (hasUnreachedGoal && guard.nameMatches) {
+        lead = `这笔「<b>${esc(guard.name)}</b>（${fmtMoney(guard.amountCents)}）」和当前目标「<b>${esc(guard.g.name)}</b>」撞名了！不买目标本身可不会凭空变出预算，确定怎么记？`;
+      } else if (hasUnreachedGoal && guard.hitsGoalBurst) {
+        lead = `这笔「<b>${esc(guard.name)}</b>（${fmtMoney(guard.amountCents)}）」一笔就足以把当前目标「<b>${esc(guard.g.name)}</b>」剩下的 ${fmtMoney(guard.st.remainingCents)} 直接顶满！这是大件，确定它真没买、而且要算进当前目标进度吗？`;
+      } else {
+        lead = `这笔「<b>${esc(guard.name)}</b>（${fmtMoney(guard.amountCents)}）」超过 ¥1000 了——这是大件，不是零钱，确定它原本真打算买、今天真忍住没花吗？`;
+      }
+      const actions = hasUnreachedGoal
+        ? `<button type="button" class="btn-primary" id="guardExcludeBtn">仅记明细，不计入「${esc(guard.g.name)}」</button>
+           <button type="button" class="btn-ghost" id="guardConfirmBtn">确实本来要另买，照常计入</button>
+           <button type="button" class="btn-small" id="guardCancelBtn">取消</button>`
+        : `<button type="button" class="btn-primary" id="guardConfirmBtn">确定真没买，记一笔</button>
+           <button type="button" class="btn-small" id="guardCancelBtn">取消</button>`;
+      ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="guardTitle">
+        <div class="dialog-head"><h3 id="guardTitle">🛡️ 防左脚踩右脚提醒</h3><button type="button" class="close-x" data-close-overlay aria-label="关闭">×</button></div>
+        <div class="guard-callout">${lead}</div>
+        <div class="goal-actions">${actions}</div>
+      </div>`;
+      showOverlay(ov);
+      const exBtn = $("guardExcludeBtn");
+      if (exBtn) exBtn.addEventListener("click", () => { closeOverlay(ov); onDecide({ excludeFromGoal: true }); });
+      $("guardConfirmBtn").addEventListener("click", () => { closeOverlay(ov); onDecide({ excludeFromGoal: false }); });
+      $("guardCancelBtn").addEventListener("click", () => { closeOverlay(ov); });
+    }
+
+    function commitNewRecord(parsed, type, note, opts) {
+      opts = opts || {};
+      const now = new Date();
+      store.entries.unshift({
+        id: newId("sav"), name: parsed.name, amount: parsed.amount, type: type === "failed" ? "failed" : "saved",
+        note, dayKey: localDateStr(now), ts: now.toISOString(),
+        excludeFromGoal: !!opts.excludeFromGoal, goalGuardConfirmed: !!opts.goalGuardConfirmed,
+      });
+      const savePromise = saveStore();
+      $("quickInput").value = "";
+      $("noteInput").value = "";
+      renderAll();
+      if (type === "failed") notifyWhenSaved(savePromise, `已记下没忍住 ${fmtMoney(centsOf(parsed.amount))}，下次再守住钱包 💪`);
+      else if (opts.excludeFromGoal) notifyWhenSaved(savePromise, `✅ 已记下 ${fmtMoney(centsOf(parsed.amount))}（仅记明细，不顶替目标）`);
+      else notifyWhenSaved(savePromise, `✅ 已省下 ${fmtMoney(centsOf(parsed.amount))}！`);
+    }
+
     function submitRecord(type) {
       const q = $("quickInput"), n = $("noteInput");
       const parsed = parseSavingsInput(q.value);
       if (!parsed.ok) { notify(parsed.error); q.focus(); return; }
-      const now = new Date();
       const note = [parsed.note, n.value.trim()].filter(Boolean).join(" · ").slice(0, 140);
-      store.entries.unshift({
-        id: newId("sav"), name: parsed.name, amount: parsed.amount, type: type === "failed" ? "failed" : "saved",
-        note, dayKey: localDateStr(now), ts: now.toISOString(),
-      });
-      saveStore();
-      q.value = ""; n.value = "";
-      renderAll();
-      notify(type === "failed" ? `已记下没忍住 ${fmtMoney(centsOf(parsed.amount))}，下次再守住钱包 💪` : `✅ 已省下 ${fmtMoney(centsOf(parsed.amount))}！`);
+      if (type !== "failed") {
+        const guard = checkGoalGuard(parsed.name, centsOf(parsed.amount));
+        if (guard) {
+          openGuardModal(guard, ({ excludeFromGoal }) => {
+            commitNewRecord(parsed, "saved", note, { excludeFromGoal, goalGuardConfirmed: true });
+          });
+          return;
+        }
+      }
+      commitNewRecord(parsed, type, note, { excludeFromGoal: false, goalGuardConfirmed: false });
     }
 
     function openEdit(id) {
@@ -918,13 +1084,20 @@
       const ov = $("editOverlay");
       ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editTitle">
         <div class="sheet-handle"></div>
-        <div class="sheet-head"><div><h3 id="editTitle">编辑记录</h3><div class="sheet-sub">改完保存，所有统计马上重算</div></div><button type="button" class="close-x" data-close-overlay aria-label="关闭">×</button></div>
+        <div class="sheet-head"><div><h3 id="editTitle">编辑记录</h3><div class="sheet-sub">改完保存，所有统计与目标进度马上重算</div></div><button type="button" class="close-x" data-close-overlay aria-label="关闭">×</button></div>
         <label class="field">名称<input id="editName" class="text-input" type="text" maxlength="60" value="${esc(e.name)}" /></label>
         <label class="field">金额<input id="editAmount" class="text-input" type="text" inputmode="decimal" value="${esc(e.amount)}" /></label>
+        <div class="field">类型
+          <div class="seg-group">
+            <label class="seg-opt"><input type="radio" name="editType" value="saved" ${e.type !== "failed" ? "checked" : ""} /><span>✅ 省下了</span></label>
+            <label class="seg-opt"><input type="radio" name="editType" value="failed" ${e.type === "failed" ? "checked" : ""} /><span>− 没忍住</span></label>
+          </div>
+        </div>
+        <label class="option-card"><input id="editExcludeGoal" type="checkbox" ${e.excludeFromGoal ? "checked" : ""} /><span>仅记明细，不计入当前目标进度</span><small>适合「忍住不买目标本身」等大额记录，避免直接点满目标</small></label>
         <label class="field">备注<input id="editNote" class="text-input" type="text" maxlength="140" value="${esc(e.note)}" /></label>
         <div class="field-row"><label class="field">日期<input id="editDate" type="date" value="${localDateStr(d)}" /></label><label class="field">时间<input id="editTime" type="time" value="${pad2(d.getHours())}:${pad2(d.getMinutes())}" /></label></div>
         <button type="button" class="btn-primary" id="editSaveBtn">✓ 保存修改</button>
-        <div class="center-hint">保存后会重新排序，并更新所有统计</div>
+        <div class="center-hint">保存后会重新排序，并更新所有统计与目标进度</div>
         <button type="button" class="link-danger" id="editDeleteBtn">删除这条记录</button>
       </div>`;
       showOverlay(ov);
@@ -937,6 +1110,21 @@
       setTimeout(() => { const n = $("editName"); if (n) n.focus(); }, 60);
     }
 
+    function applySaveEdit(e, patch) {
+      e.name = patch.name;
+      e.amount = patch.amount;
+      e.type = patch.type;
+      e.excludeFromGoal = patch.excludeFromGoal;
+      if (patch.goalGuardConfirmed) e.goalGuardConfirmed = true;
+      e.note = patch.note;
+      e.dayKey = patch.dayKey;
+      e.ts = patch.ts;
+      const savePromise = saveStore();
+      closeOverlay($("editOverlay"));
+      renderAll();
+      notifyWhenSaved(savePromise, "已保存修改");
+    }
+
     function saveEdit() {
       const e = store.entries.find((x) => x.id === editingId);
       if (!e) { closeOverlay($("editOverlay")); return; }
@@ -944,18 +1132,36 @@
       const amountCents = parseAmountFromInput($("editAmount").value);
       const dateC = $("editDate").value, timeC = $("editTime").value;
       const dt = parseEditDateTime(dateC, timeC);
+      const typeRadio = document.querySelector('input[name="editType"]:checked');
+      const nextType = typeRadio && typeRadio.value === "failed" ? "failed" : "saved";
+      const excludeFromGoal = !!($("editExcludeGoal") && $("editExcludeGoal").checked);
       if (!name) { notify("名称不能为空"); $("editName").focus(); return; }
       if (amountCents == null) { notify("请输入大于 0 的金额，最多两位小数"); $("editAmount").focus(); return; }
       if (!dt) { notify("日期或时间格式不对"); return; }
-      e.name = name.slice(0, 60);
-      e.amount = amountCents / 100;
-      e.note = $("editNote").value.trim().slice(0, 140);
-      e.dayKey = dateC;
-      e.ts = dt.toISOString();
-      saveStore();
-      closeOverlay($("editOverlay"));
-      renderAll();
-      notify("已保存修改");
+      const originalDate = new Date(e.ts);
+      const unchangedTime = dateC === localDateStr(originalDate) && timeC === (pad2(originalDate.getHours()) + ":" + pad2(originalDate.getMinutes()));
+      const patch = {
+        name: name.slice(0, 60),
+        amount: amountCents / 100,
+        type: nextType,
+        excludeFromGoal,
+        goalGuardConfirmed: !!e.goalGuardConfirmed,
+        note: $("editNote").value.trim().slice(0, 140),
+        dayKey: dateC,
+        ts: unchangedTime ? e.ts : dt.toISOString(),
+      };
+      if (nextType === "saved" && !excludeFromGoal && !e.goalGuardConfirmed) {
+        const guard = checkGoalGuard(patch.name, amountCents);
+        if (guard) {
+          openGuardModal(guard, ({ excludeFromGoal: ex }) => {
+            patch.excludeFromGoal = ex;
+            patch.goalGuardConfirmed = true;
+            applySaveEdit(e, patch);
+          });
+          return;
+        }
+      }
+      applySaveEdit(e, patch);
     }
 
     let undoState = null;
@@ -981,9 +1187,9 @@
       undoState = null;
       $("undoToast").hidden = true;
       store.entries.splice(Math.min(index, store.entries.length), 0, entry);
-      saveStore();
+      const savePromise = saveStore();
       renderAll();
-      notify("已撤销删除");
+      notifyWhenSaved(savePromise, "已撤销删除");
     }
 
     function openNewGoalForm() {
@@ -1081,7 +1287,7 @@
         const g = store.goals.find((x) => x.id === ctx.goalId);
         if (!g) { closeOverlay($("goalOverlay")); return; }
         g.name = name.slice(0, 60); g.targetAmount = targetC / 100;
-        saveStore(); closeOverlay($("goalOverlay")); renderAll(); notify("已保存目标"); return;
+        const savePromise = saveStore(); closeOverlay($("goalOverlay")); renderAll(); notifyWhenSaved(savePromise, "已保存目标"); return;
       }
       if (activeGoal()) { notify("一次只专注一个目标"); closeOverlay($("goalOverlay")); return; }
       let startAmount = 0, startedAt = new Date().toISOString(), prevGoal = null;
@@ -1102,12 +1308,12 @@
       }
       if (prevGoal && prevGoal.status !== "completed") prevGoal = null;
       store.goals.push({ id: newId("goal"), name: name.slice(0, 60), targetAmount: targetC / 100, startAmount: round2(startAmount), startedAt, status: "active" });
-      saveStore();
+      const savePromise = saveStore();
       closeOverlay($("goalOverlay"));
       goalDialog = null;
       renderAll();
       setTab("goal");
-      notify(ctx.kind === "first" ? "目标已开始，一起加油 🎯" : "新目标开始啦 🎯");
+      notifyWhenSaved(savePromise, ctx.kind === "first" ? "目标已开始，一起加油 🎯" : "新目标开始啦 🎯");
     }
 
     function completeGoal(id) {
@@ -1120,13 +1326,13 @@
       g.achievedAmount = st.achievedCents / 100;
       g.surplus = Math.max(0, (st.achievedCents - st.targetCents)) / 100;
       g.surplusUsed = g.surplus <= 0;
-      saveStore();
+      const savePromise = saveStore();
       renderAll();
       if (g.surplus > 0) {
-        notify(`🎉 目标达成！多出的 ${fmtMoney(centsOf(g.surplus))} 可以自己选择带不带到下一个目标`);
+        notifyWhenSaved(savePromise, `🎉 目标达成！多出的 ${fmtMoney(centsOf(g.surplus))} 可以自己选择带不带到下一个目标`);
         openNewGoalForm();
       } else {
-        notify("🎉 目标达成！刚刚好，开启下一个目标吧");
+        notifyWhenSaved(savePromise, "🎉 目标达成！刚刚好，开启下一个目标吧");
       }
     }
 
@@ -1146,14 +1352,14 @@
       setTimeout(() => { const i = $("renameInput"); if (i) { i.focus(); i.select(); } }, 60);
       $("renameSaveBtn").addEventListener("click", () => {
         const next = $("renameInput").value.trim();
-        if (next) { store.title = next.slice(0, 20); saveStore(); renderAll(); }
+        if (next) { store.title = next.slice(0, 20); const savePromise = saveStore(); renderAll(); notifyWhenSaved(savePromise, "已保存账本名称"); }
         closeOverlay($("renameOverlay"));
       });
       $("renameInput").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("renameSaveBtn").click(); });
     }
 
     function exportPayload() {
-      return { version: STORE_VERSION, title: store.title, entries: store.entries, goals: store.goals };
+      return { version: STORE_VERSION, title: store.title, entries: store.entries, goals: store.goals, revision: store.revision || 0, updatedAt: store.updatedAt || null };
     }
     function snapshotSummaries() {
       return store.snapshots.map((s) => {
@@ -1215,6 +1421,7 @@
       pendingImport = null;
       box.hidden = false;
       if (!text) { box.className = "import-preview error"; box.textContent = "请先粘贴备份文本。"; btn.hidden = true; return; }
+      if (text.length > MAX_BACKUP_CHARS) { box.className = "import-preview error"; box.textContent = "备份文本太大，超过上限 " + MAX_BACKUP_CHARS.toLocaleString("en-US") + " 个字符。请确认选对了文件，原数据没有改动。"; btn.hidden = true; return; }
       let parsed;
       try { parsed = JSON.parse(text); } catch (err) { box.className = "import-preview error"; box.textContent = "不是有效的 JSON：" + err.message; btn.hidden = true; return; }
       const res = validateImportObject(parsed);
@@ -1244,10 +1451,10 @@
       store = { version: STORE_VERSION, title: pendingImport.title, entries: pendingImport.entries, goals: pendingImport.goals, snapshots };
       pendingImport = null;
       viewMonth = currentMonthKey();
-      saveStore();
+      const savePromise = saveStore();
       closeOverlay($("backupOverlay"));
       renderAll();
-      notify("✅ 导入成功，已覆盖当前账本");
+      notifyWhenSaved(savePromise, "✅ 导入成功，已覆盖当前账本");
     }
 
     function restoreSnapshot(id) {
@@ -1257,21 +1464,27 @@
       const snapshots = store.snapshots;
       store = { version: STORE_VERSION, title: snap.state.title, entries: JSON.parse(JSON.stringify(snap.state.entries)), goals: JSON.parse(JSON.stringify(snap.state.goals)), snapshots };
       viewMonth = currentMonthKey();
-      saveStore();
+      const savePromise = saveStore();
       closeOverlay($("backupOverlay"));
       renderAll();
-      notify("已恢复快照，恢复前账本也存了一份");
+      notifyWhenSaved(savePromise, "已恢复快照，恢复前账本也存了一份");
     }
 
     function validateImportObject(obj) {
       const errors = [];
       if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { ok: false, errors: ["顶部必须是一个 JSON 对象"] };
+      if (obj.version !== undefined) {
+        if (!Number.isInteger(obj.version) || obj.version < 1) errors.push("version 必须是正整数");
+        else if (obj.version > STORE_VERSION) errors.push(`备份版本 ${obj.version} 高于本应用支持的版本 ${STORE_VERSION}，请先升级应用`);
+      }
       if (obj.title !== undefined && typeof obj.title !== "string") errors.push("title 必须是文字");
       if (!Array.isArray(obj.entries)) errors.push("缺少 entries 数组");
       if (obj.goals !== undefined && !Array.isArray(obj.goals)) errors.push("goals 必须是数组");
       const entries = [];
       const ids = new Set();
-      if (Array.isArray(obj.entries)) {
+      if (Array.isArray(obj.entries) && obj.entries.length > MAX_ENTRIES) {
+        errors.push(`记录数量 ${obj.entries.length} 超过上限 ${MAX_ENTRIES} 条`);
+      } else if (Array.isArray(obj.entries)) {
         obj.entries.forEach((e, i) => {
           const p = "第 " + (i + 1) + " 条记录";
           if (!e || typeof e !== "object" || Array.isArray(e)) { errors.push(p + "不是对象"); return; }
@@ -1280,12 +1493,17 @@
           if (!name) { errors.push(p + "：名称不能为空"); bad = true; }
           if (name.length > 60) { errors.push(p + "：名称不能超过 60 个字"); bad = true; }
           if (typeof e.amount !== "number" || !Number.isFinite(e.amount) || e.amount <= 0) { errors.push(p + "：金额必须大于 0 的数字"); bad = true; }
-          else if (Math.abs(e.amount - Math.round(e.amount * 100) / 100) > 1e-9) { errors.push(p + "：金额最多两位小数"); bad = true; }
+          else {
+            const cents = Math.round(e.amount * 100);
+            if (Math.abs(e.amount - cents / 100) > 1e-9) { errors.push(p + "：金额最多两位小数"); bad = true; }
+            else if (!Number.isSafeInteger(cents) || cents <= 0) { errors.push(p + "：金额精度无效或舍入后为 0"); bad = true; }
+            else if (cents > MAX_AMOUNT_CENTS) { errors.push(p + "：金额超过上限 " + fmtMoney(MAX_AMOUNT_CENTS)); bad = true; }
+          }
           if (e.type !== undefined && e.type !== "saved" && e.type !== "failed") { errors.push(p + "：type 只能是 saved 或 failed"); bad = true; }
           if (e.note !== undefined && typeof e.note !== "string") { errors.push(p + "：备注必须是文字"); bad = true; }
-          const ts = typeof e.ts === "string" ? Date.parse(e.ts) : NaN;
-          if (!Number.isFinite(ts)) { errors.push(p + "：ts 时间格式不正确"); bad = true; }
-          if (e.dayKey !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(e.dayKey))) { errors.push(p + "：dayKey 日期格式不正确"); bad = true; }
+          const ts = isValidTimestamp(e.ts) ? Date.parse(e.ts) : NaN;
+          if (!Number.isFinite(ts)) { errors.push(p + "：ts 时间格式不正确或日期不存在"); bad = true; }
+          if (e.dayKey !== undefined && !isValidDateKey(String(e.dayKey))) { errors.push(p + "：dayKey 日期格式不正确或日期不存在"); bad = true; }
           if (e.id !== undefined) {
             if (typeof e.id !== "string" || !e.id.trim()) { errors.push(p + "：id 无效"); bad = true; }
             else if (ids.has(e.id)) { errors.push(p + "：id 重复（" + e.id + "）"); bad = true; }
@@ -1296,21 +1514,43 @@
             id: typeof e.id === "string" ? e.id : newId("sav"), name: name.slice(0, 60), amount: Math.round(e.amount * 100) / 100,
             type: e.type === "failed" ? "failed" : "saved", note: typeof e.note === "string" ? e.note.slice(0, 140) : "",
             dayKey: e.dayKey || localDateStr(new Date(ts)), ts: new Date(ts).toISOString(),
+            excludeFromGoal: !!e.excludeFromGoal, goalGuardConfirmed: !!e.goalGuardConfirmed,
           });
         });
       }
       const goals = [];
+      const goalIds = new Set();
       let activeCount = 0;
-      if (Array.isArray(obj.goals)) {
+      if (Array.isArray(obj.goals) && obj.goals.length > MAX_GOALS) {
+        errors.push(`目标数量 ${obj.goals.length} 超过上限 ${MAX_GOALS} 个`);
+      } else if (Array.isArray(obj.goals)) {
         obj.goals.forEach((g, i) => {
           const p = "第 " + (i + 1) + " 个目标";
           if (!g || typeof g !== "object" || Array.isArray(g)) { errors.push(p + "不是对象"); return; }
           let bad = false;
           if (typeof g.name !== "string" || !g.name.trim()) { errors.push(p + "：名称不能为空"); bad = true; }
           if (typeof g.targetAmount !== "number" || !Number.isFinite(g.targetAmount) || g.targetAmount <= 0) { errors.push(p + "：目标金额必须大于 0 的数字"); bad = true; }
-          if (typeof g.startedAt !== "string" || !Number.isFinite(Date.parse(g.startedAt))) { errors.push(p + "：startedAt 时间格式不正确"); bad = true; }
+          else {
+            const tc = Math.round(g.targetAmount * 100);
+            if (Math.abs(g.targetAmount - tc / 100) > 1e-9) { errors.push(p + "：目标金额最多两位小数"); bad = true; }
+            else if (tc <= 0) { errors.push(p + "：目标金额舍入后必须大于 0"); bad = true; }
+            else if (tc > MAX_AMOUNT_CENTS) { errors.push(p + "：目标金额超过上限"); bad = true; }
+          }
+          if (typeof g.startedAt !== "string" || !isValidTimestamp(g.startedAt)) { errors.push(p + "：startedAt 时间格式不正确或日期不存在"); bad = true; }
           if (g.status !== undefined && g.status !== "active" && g.status !== "completed") { errors.push(p + "：status 只能是 active 或 completed"); bad = true; }
-          if (g.startAmount !== undefined && (typeof g.startAmount !== "number" || !Number.isFinite(g.startAmount))) { errors.push(p + "：startAmount 必须是数字"); bad = true; }
+          if (g.startAmount !== undefined) {
+            if (typeof g.startAmount !== "number" || !Number.isFinite(g.startAmount)) { errors.push(p + "：startAmount 必须是数字"); bad = true; }
+            else {
+              const sc = Math.round(g.startAmount * 100);
+              if (Math.abs(g.startAmount - sc / 100) > 1e-9) { errors.push(p + "：startAmount 最多两位小数"); bad = true; }
+              else if (sc < 0 || sc > MAX_AMOUNT_CENTS) { errors.push(p + "：startAmount 必须在 0 到上限之间"); bad = true; }
+            }
+          }
+          if (g.id !== undefined) {
+            if (typeof g.id !== "string" || !g.id.trim()) { errors.push(p + "：id 无效"); bad = true; }
+            else if (goalIds.has(g.id)) { errors.push(p + "：id 重复（" + g.id + "）"); bad = true; }
+            else goalIds.add(g.id);
+          }
           const status = g.status === "completed" ? "completed" : "active";
           if (status === "active") activeCount++;
           if (bad) return;
@@ -1320,8 +1560,8 @@
             startedAt: new Date(g.startedAt).toISOString(), status,
           };
           if (status === "completed") {
-            if (typeof g.achievedAmount === "number" && Number.isFinite(g.achievedAmount)) goal.achievedAmount = g.achievedAmount;
-            if (typeof g.surplus === "number" && Number.isFinite(g.surplus)) goal.surplus = g.surplus;
+            if (typeof g.achievedAmount === "number" && Number.isFinite(g.achievedAmount)) goal.achievedAmount = Math.round(g.achievedAmount * 100) / 100;
+            if (typeof g.surplus === "number" && Number.isFinite(g.surplus)) goal.surplus = Math.max(0, Math.round(g.surplus * 100) / 100);
             if (typeof g.completedAt === "string" && Number.isFinite(Date.parse(g.completedAt))) goal.completedAt = new Date(g.completedAt).toISOString();
             goal.surplusUsed = !!g.surplusUsed;
           }
@@ -1403,12 +1643,13 @@
     }
 
     window.SaveTodayTest = {
-      parseSavingsInput, fmtMoney, fmtCompact, localDateStr, sumCents, splitTotals, goalStats, validateImportObject, copyBackupText,
+      parseSavingsInput, fmtMoney, fmtCompact, localDateStr, sumCents, splitTotals, goalStats, validateImportObject, copyBackupText, loadStoreFromSources,
     };
 
     init();
     renderAll();
     syncViewport();
+    if (pendingLoadNotice) showToast(pendingLoadNotice, { ms: 6000 });
 
     if (!new URLSearchParams(location.search).has("test") && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});

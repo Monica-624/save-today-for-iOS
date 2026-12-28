@@ -49,21 +49,62 @@ final class WebViewController: UIViewController {
         dataFileURL = directory.appendingPathComponent(dataFileName)
     }
 
-    private func loadStoredData() -> String {
-        guard let data = try? Data(contentsOf: dataFileURL),
-              let text = String(data: data, encoding: .utf8) else {
-            return ""
-        }
-        return text
+    private struct StoredDataLoadResult {
+        let state: String
+        let raw: String
+        let message: String
     }
 
-    private func saveStoredData(_ json: String) {
-        guard let data = json.data(using: .utf8) else { return }
+    private let maxSaveDataBytes = 5_000_000
+    private let maxClipboardCharacters = 2_000_000
+    private let maxToastCharacters = 300
+
+    /// 区分“文件不存在”“读取失败”“JSON 损坏”，让网页可以选择最新的有效副本，
+    /// 而不是把任何读取异常都当成空账本。
+    private func readStoredData() -> StoredDataLoadResult {
+        guard FileManager.default.fileExists(atPath: dataFileURL.path) else {
+            return StoredDataLoadResult(state: "missing", raw: "", message: "")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: dataFileURL)
+        } catch {
+            return StoredDataLoadResult(state: "readFailed", raw: "", message: error.localizedDescription)
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            return StoredDataLoadResult(state: "corrupt", raw: "", message: "文件不是有效的 UTF-8 文本")
+        }
+        do {
+            let parsed = try JSONSerialization.jsonObject(with: data)
+            guard let object = parsed as? [String: Any], object["entries"] is [Any] else {
+                return StoredDataLoadResult(state: "corrupt", raw: text, message: "文件结构不是有效账本")
+            }
+            return StoredDataLoadResult(state: "ok", raw: text, message: "")
+        } catch {
+            return StoredDataLoadResult(state: "corrupt", raw: text, message: error.localizedDescription)
+        }
+    }
+
+    /// 写入前验证大小与最小结构；返回结果给 JS Promise 决定是否显示“已保存”。
+    @discardableResult
+    private func saveStoredData(_ json: String) -> (ok: Bool, error: String?) {
+        guard let data = json.data(using: .utf8) else {
+            return (false, "账本内容不是有效的 UTF-8 文本")
+        }
+        guard data.count <= maxSaveDataBytes else {
+            return (false, "账本数据过大，未写入")
+        }
+        guard let parsed = try? JSONSerialization.jsonObject(with: data),
+              let object = parsed as? [String: Any],
+              object["entries"] is [Any] else {
+            return (false, "账本结构无效，未写入")
+        }
         do {
             try data.write(to: dataFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return (true, nil)
         } catch {
             NSLog("SaveToday save failed: %@", error.localizedDescription)
-            showToast("保存失败，请重试")
+            return (false, error.localizedDescription)
         }
     }
 
@@ -141,22 +182,56 @@ final class WebViewController: UIViewController {
 
     // MARK: - JS Bridge
 
-    /// 页面里的 `SaveBridge.loadData()` 是同步调用，而 WKWebView 的消息通道是异步的，
-    /// 因此在 documentStart 注入一份带初始数据的同步包装对象，写入时再异步通知原生落盘。
+    /// 页面里的 `SaveBridge.loadInfo()` / `loadData()` 是同步调用，而 WKWebView 的消息通道是异步的，
+    /// 因此在 documentStart 注入一份带初始数据的同步包装对象，写入时再通过 Promise 等待原生结果。
     private func installBridgeScript() {
-        let initialData = loadStoredData()
-        let encodedData = jsStringLiteral(initialData)
+        let loaded = readStoredData()
+        let encodedData = jsStringLiteral(loaded.raw)
+        let encodedState = jsStringLiteral(loaded.state)
+        let encodedMessage = jsStringLiteral(loaded.message)
         let source = """
         (function () {
           var cached = \(encodedData);
+          var initialState = \(encodedState);
+          var initialMessage = \(encodedMessage);
+          var pendingSaves = Object.create(null);
+          var pendingSeq = 0;
+          window.__saveTodayResolve = function (id, result) {
+            var finish = pendingSaves[id];
+            if (!finish) return;
+            delete pendingSaves[id];
+            finish(result || { ok: false, error: "未知错误" });
+          };
           window.SaveBridge = {
             loadData: function () { return cached || ""; },
+            loadInfo: function () {
+              return { state: initialState, raw: cached || "", message: initialMessage || "" };
+            },
             saveData: function (json) {
               json = String(json == null ? "" : json);
               cached = json;
-              try {
-                window.webkit.messageHandlers.SaveBridge.postMessage({ action: "saveData", json: json });
-              } catch (e) {}
+              return new Promise(function (resolve) {
+                var id = "save-" + Date.now() + "-" + (++pendingSeq);
+                var timer = setTimeout(function () {
+                  if (pendingSaves[id]) {
+                    delete pendingSaves[id];
+                    resolve({ ok: false, error: "保存超时" });
+                  }
+                }, 5000);
+                pendingSaves[id] = function (result) {
+                  clearTimeout(timer);
+                  resolve(result);
+                };
+                try {
+                  window.webkit.messageHandlers.SaveBridge.postMessage({
+                    action: "saveData", json: json, requestId: id
+                  });
+                } catch (e) {
+                  clearTimeout(timer);
+                  delete pendingSaves[id];
+                  resolve({ ok: false, error: String(e) });
+                }
+              });
             },
             copyText: function (text) {
               try {
@@ -289,6 +364,30 @@ final class WebViewController: UIViewController {
             self?.presentNextDialogIfNeeded()
         }
     }
+
+    // MARK: - Bridge safety
+
+    /// 只允许读取或跳转到 App 内置的 www 目录；不接受调用方传入的任意 file URL。
+    private func isAllowedLocalURL(_ url: URL) -> Bool {
+        guard url.isFileURL,
+              let root = Bundle.main.url(forResource: "www", withExtension: nil)?.resolvingSymlinksInPath() else {
+            return false
+        }
+        let targetPath = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootPath = root.standardizedFileURL.path
+        return targetPath == rootPath || targetPath.hasPrefix(rootPath + "/")
+    }
+
+    private func resolveSave(requestId: String, result: (ok: Bool, error: String?)) {
+        var payload: [String: Any] = ["ok": result.ok]
+        if let error = result.error, !error.isEmpty {
+            payload["error"] = String(error.prefix(200))
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let script = "window.__saveTodayResolve && window.__saveTodayResolve(\(jsStringLiteral(requestId)), \(json));"
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
 }
 
 // MARK: - WKScriptMessageHandler
@@ -297,20 +396,31 @@ extension WebViewController: WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == bridgeName,
+              message.frameInfo.isMainFrame,
+              let frameURL = message.frameInfo.request.url,
+              isAllowedLocalURL(frameURL),
               let body = message.body as? [String: Any],
               let action = body["action"] as? String else {
             return
         }
         switch action {
         case "saveData":
-            if let json = body["json"] as? String {
+            if let requestId = body["requestId"] as? String {
+                guard let json = body["json"] as? String else {
+                    resolveSave(requestId: requestId, result: (false, "账本数据格式无效"))
+                    return
+                }
+                resolveSave(requestId: requestId, result: saveStoredData(json))
+            } else if let json = body["json"] as? String {
                 saveStoredData(json)
             }
         case "copyText":
-            UIPasteboard.general.string = body["text"] as? String ?? ""
+            let text = String((body["text"] as? String ?? "").prefix(maxClipboardCharacters))
+            UIPasteboard.general.string = text
         // 复制成功的提示交给网页自己的 toast，避免和原生 toast 重复。
         case "toast":
-            showToast(body["message"] as? String ?? "")
+            let message = String((body["message"] as? String ?? "").prefix(maxToastCharacters))
+            showToast(message)
         default:
             break
         }
@@ -396,7 +506,7 @@ extension WebViewController: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        if let url = navigationAction.request.url, url.isFileURL {
+        if let url = navigationAction.request.url, isAllowedLocalURL(url) {
             decisionHandler(.allow)
         } else {
             decisionHandler(.cancel)
@@ -408,6 +518,7 @@ extension WebViewController: WKNavigationDelegate {
         installBridgeScript()
         loadPage()
     }
+
 }
 
 // MARK: - PaddingLabel

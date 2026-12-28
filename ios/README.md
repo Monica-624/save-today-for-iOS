@@ -5,7 +5,8 @@
 - 完全离线，**不申请任何网络权限**，不加载远程资源；
 - 页面资源打包在 App 内（`SaveToday/www/`），由 `Bundle` 本地读取；
 - 数据通过 `window.SaveBridge` 写入 App 私有目录 `Application Support/SaveToday/savings_v1.json`（原子写入）；v1.1.0 在旧格式基础上增加了 `goals / snapshots`，旧记录（没有 `type` 字段）自动按「省下了」兼容；
-- 原生实现了同步读取、异步保存、剪贴板复制、Toast 提示，以及网页里用到的 `alert / confirm / prompt` 弹窗；
+- v1.1.1 起，原生读取会返回 `missing / ok / corrupt / readFailed` 状态，网页据此在原生文件与 `localStorage` 副本之间选择较新的一份；保存返回 Promise 回执，只有原生确认写入成功才提示「已保存」；
+- 原生实现了同步读取、异步保存、剪贴板复制、Toast 提示，以及网页里用到的 `alert / confirm / prompt` 弹窗；Bridge 只接受主框架、应用内 `www` 目录发来的消息；
 - 适配刘海屏/灵动岛和底部安全区（`viewport-fit=cover` + CSS `env(safe-area-inset-*)`），状态栏为绿底白字。
 
 ## 目录结构
@@ -82,12 +83,20 @@ bash ios/sync-web.sh
 
 ## 说明与验证状态
 
-- v1.1.0 的网页层通过了 13 项浏览器自动化测试（编辑 / 撤销 / 导入校验预览 / 目标与结余 / 回顾 / 复制备份等）；Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）上实际构建、安装、启动成功，首页三 Tab 与空状态渲染正常。
-- v1.1.0 的 `Release` 真机（`iphoneos`）无签名构建通过；v1.0.0 已在真机上通过 Xcode 签名运行，v1.1.0 的真机键盘、安全区与数据迁移表现仍建议自行确认。
+- v1.1.1 的网页层通过了 22 项浏览器自动化测试（原有 13 项，另加存储版本、原生保存失败回退、金额边界、导入校验、目标排除与大额确认等）；Xcode 27.3 + iOS 27.3 模拟器（iPhone 18 Pro）上实际构建、安装、启动成功，原生保存 / 重启重载也已在模拟器冒烟验证。
+- v1.1.1 的 `Release` 真机（`iphoneos`）无签名构建通过；v1.0.0 已在真机上通过 Xcode 签名运行。真机键盘、安全区、iPad 浮动键盘与 iOS 15 最低版本仍建议自行确认。
 - 第一次用 Xcode 打开时如提示“需要更新到推荐的设置”，直接确认即可；不要删除 `www` 文件夹资源。
 - 网页端（PWA）也同步做了 iOS 适配：`viewport-fit=cover`、安全区 padding、`apple-touch-icon`、`black-translucent` 状态栏样式、输入框字号 16px 防止聚焦自动缩放。
 
-### v1.1.0 浏览器测试怎么跑
+### 浏览器回归测试怎么跑
+
+最省事的方式（自动启动本地服务、无头 Chrome，22 项跑完自动退出）：
+
+```bash
+python3 tests/run_tests.py
+```
+
+也可以手动打开：
 
 ```bash
 python3 -m http.server 8765 --bind 127.0.0.1

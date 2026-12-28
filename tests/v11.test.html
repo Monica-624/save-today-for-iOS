@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>v1.1.0 浏览器测试</title>
+<title>v1.1.1 浏览器测试</title>
 <style>
   body { font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; padding: 20px; color: #163026; }
   h1 { font-size: 20px; margin: 0 0 8px; }
@@ -41,6 +41,14 @@
   async function boot(seed) {
     localStorage.removeItem(LS_KEY);
     if (seed !== undefined) localStorage.setItem(LS_KEY, JSON.stringify(seed));
+    const loaded = waitFrameLoad();
+    frame.src = new URL("../docs/index.html?test=1&run=" + (++loadSeq), location.href).href;
+    const w = await loaded;
+    await new Promise((r) => setTimeout(r, 80));
+    return w;
+  }
+
+  async function reload() {
     const loaded = waitFrameLoad();
     frame.src = new URL("../docs/index.html?test=1&run=" + (++loadSeq), location.href).href;
     const w = await loaded;
@@ -289,6 +297,155 @@
     });
     await w.SaveTodayTest.copyBackupText();
     check(viaClipboard === backupText, "没有原生桥时应回退到 navigator.clipboard.writeText");
+  }]);
+
+  tests.push(["存储：revision 递增；加载时选择最新有效副本，损坏时不静默", async () => {
+    const w = await boot(baseStore([]));
+    w.document.getElementById("quickInput").value = "奶茶 8块";
+    w.document.getElementById("saveBtn").click();
+    let saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.revision === 1 && Number.isFinite(Date.parse(saved.updatedAt)), "首次保存应写 revision=1 与 updatedAt");
+    w.document.getElementById("quickInput").value = "奶茶 9块";
+    w.document.getElementById("saveBtn").click();
+    saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.revision === 2, "再次保存应递增 revision");
+    const api = w.SaveTodayTest;
+    const oldStore = Object.assign(baseStore([nowEntry({ id: "old-copy", name: "旧副本" })]), { revision: 1, updatedAt: new Date(Date.now() - 10000).toISOString() });
+    const newStore = Object.assign(baseStore([nowEntry({ id: "new-copy", name: "新副本" })]), { revision: 2, updatedAt: new Date().toISOString() });
+    let picked = api.loadStoreFromSources({ state: "ok", raw: JSON.stringify(oldStore) }, JSON.stringify(newStore));
+    check(picked.store.entries[0].id === "new-copy", "应选 revision 更高的网页副本");
+    const tieStore = Object.assign({}, oldStore, { revision: 2, updatedAt: new Date().toISOString() });
+    picked = api.loadStoreFromSources({ state: "ok", raw: JSON.stringify(oldStore) }, JSON.stringify(tieStore));
+    check(picked.store.entries[0].id === "old-copy", "revision 相同时应比较 updatedAt");
+    const corrupt = api.loadStoreFromSources({ state: "corrupt", raw: "{broken", message: "bad json" }, JSON.stringify(newStore));
+    check(corrupt.store.entries[0].id === "new-copy" && /损坏/.test(corrupt.notice), "原生损坏时应回退网页副本并提示损坏");
+    const readFailed = api.loadStoreFromSources({ state: "readFailed", raw: "", message: "permission denied" }, "not json");
+    check(readFailed.store.entries.length === 0 && /读取失败/.test(readFailed.notice), "原生读取失败时应有明确提示");
+  }]);
+
+  tests.push(["存储：原生保存失败时保留网页副本、提示导出，重载仍能恢复", async () => {
+    const w = await boot(baseStore([]));
+    w.SaveBridge = { saveData: () => Promise.resolve({ ok: false, error: "disk full" }) };
+    w.document.getElementById("quickInput").value = "奶茶 8块";
+    w.document.getElementById("saveBtn").click();
+    await new Promise((r) => setTimeout(r, 30));
+    const saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.entries.length === 1, "原生失败也必须保留网页端副本");
+    check(/导出|备份/.test(w.document.getElementById("toastText").textContent), "失败后应明确提示导出备份");
+    check(!w.document.getElementById("toastAction").hidden, "失败提示应带备份入口");
+    const w2 = await reload();
+    check(w2.document.getElementById("homeList").textContent.includes("奶茶"), "重载后应从较新的网页副本恢复记录");
+  }]);
+
+  tests.push(["存储：保存提示等待原生结果；成功后才提示已保存", async () => {
+    const w = await boot(baseStore([]));
+    let finish;
+    w.SaveBridge = { saveData: () => new Promise((resolve) => { finish = resolve; }) };
+    w.document.getElementById("quickInput").value = "奶茶 8块";
+    w.document.getElementById("saveBtn").click();
+    check(!w.document.getElementById("toastText").textContent.includes("已省下"), "原生结果未回来前不能提示成功");
+    finish({ ok: true });
+    await new Promise((r) => setTimeout(r, 20));
+    check(w.document.getElementById("toastText").textContent.includes("已省下"), "原生确认成功后才显示成功提示");
+  }]);
+
+  tests.push(["金额解析：负数、千位逗号、货币符号、畸形数字与上限", async () => {
+    const w = await boot(baseStore([]));
+    const api = w.SaveTodayTest;
+    check(!api.parseSavingsInput("奶茶 -8元").ok, "负数不能当正数保存");
+    const comma = api.parseSavingsInput("奶茶 1,200元");
+    check(comma.ok && comma.amount === 1200 && comma.name === "奶茶", "1,200元 应解析为 1200，名称不含金额");
+    const symbol = api.parseSavingsInput("奶茶 ¥8");
+    check(symbol.ok && symbol.amount === 8 && symbol.name === "奶茶", "¥8 应正确从名称移除货币符号");
+    check(!api.parseSavingsInput("奶茶 1,20元").ok, "畸形千位逗号不能截取部分金额");
+    check(!api.parseSavingsInput("奶茶 8.999元").ok, "超过两位小数应报错");
+    check(!api.parseSavingsInput("奶茶 1000000000元").ok, "超过金额上限应报错");
+    check(api.parseSavingsInput("奶茶 8.50元 当喝过了").ok, "带备注的合法金额应能解析");
+  }]);
+
+  tests.push(["导入校验：金额上限、零金额、真实日期、重复 ID、版本与数量上限", async () => {
+    const w = await boot(baseStore([]));
+    const api = w.SaveTodayTest;
+    const now = new Date().toISOString();
+    const okObj = { version: 2, entries: [], goals: [] };
+    check(api.validateImportObject(okObj).ok, "空合法备份应通过");
+    check(!api.validateImportObject({ version: 99, entries: [], goals: [] }).ok, "更高版本必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [{ name: "x", amount: 0.001, ts: now }] }).ok, "0.001 元舍入后为 0 必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [{ name: "x", amount: 1000000000, ts: now }] }).ok, "超大金额必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [{ name: "x", amount: 8, ts: "2026-02-30T10:00:00Z", dayKey: "2026-02-30" }] }).ok, "不存在的日期必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [{ id: "dup", name: "x", amount: 8, ts: now }, { id: "dup", name: "y", amount: 9, ts: now }] }).ok, "重复记录 ID 必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [], goals: [{ id: "gdup", name: "a", targetAmount: 100, startedAt: now }, { id: "gdup", name: "b", targetAmount: 200, startedAt: now }] }).ok, "重复目标 ID 必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: new Array(5001).fill(null), goals: [] }).ok, "超过记录数量上限必须拒绝");
+    check(!api.validateImportObject({ version: 2, entries: [], goals: [{ name: "g", targetAmount: 100, startAmount: 1000000000, startedAt: now }] }).ok, "超大起算金额必须拒绝");
+  }]);
+
+  tests.push(["导入预览：超大文本直接拒绝且不覆盖原账本", async () => {
+    const keep = nowEntry({ id: "keep-big", name: "不能丢" });
+    const w = await boot(baseStore([keep]));
+    w.document.getElementById("backupBtn").click();
+    w.document.getElementById("importArea").value = "x".repeat(1100000);
+    w.document.getElementById("previewImportBtn").click();
+    const box = w.document.getElementById("importPreview");
+    check(!box.hidden && /太大|上限/.test(box.textContent), "超大备份应明确提示超过上限");
+    check(w.document.getElementById("confirmImportBtn").hidden, "超大备份不能出现确认按钮");
+    check(JSON.parse(localStorage.getItem(LS_KEY)).entries[0].id === "keep-big", "原账本应保持不变");
+  }]);
+
+  tests.push(["编辑记录：只改文字时保留秒和毫秒；真改时间才替换时间戳", async () => {
+    const original = new Date();
+    original.setHours(3, 4, 5, 678);
+    const e = { id: "ts-1", name: "原记录", amount: 8, note: "", dayKey: dateKey(original), ts: original.toISOString() };
+    const w = await boot(baseStore([e]));
+    w.document.querySelector('[data-action="edit-entry"]').click();
+    w.document.getElementById("editName").value = "只改文字";
+    w.document.getElementById("editSaveBtn").click();
+    let saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.entries[0].ts === e.ts, "只改名称/金额/备注应保留原始秒和毫秒");
+    w.document.querySelector('[data-action="edit-entry"]').click();
+    w.document.getElementById("editTime").value = "13:35";
+    w.document.getElementById("editSaveBtn").click();
+    saved = JSON.parse(localStorage.getItem(LS_KEY));
+    const d = new Date(saved.entries[0].ts);
+    check(d.getHours() === 13 && d.getMinutes() === 35 && d.getSeconds() === 0, "实际改了时间才生成新时间戳");
+  }]);
+
+  tests.push(["目标：排除记录不计进度；大额 guard 可取消/不计目标/确认计入", async () => {
+    const now = new Date();
+    const goal = { id: "g-guard", name: "大件目标", targetAmount: 5000, startAmount: 0, startedAt: new Date(now.getTime() - 3600000).toISOString(), status: "active" };
+    const w = await boot(Object.assign(baseStore([]), { goals: [goal] }));
+    w.document.getElementById("quickInput").value = "大件 1200元";
+    w.document.getElementById("saveBtn").click();
+    check(w.document.getElementById("guardOverlay").classList.contains("show"), "大额记录应弹出防悖论确认");
+    w.document.getElementById("guardCancelBtn").click();
+    check(JSON.parse(localStorage.getItem(LS_KEY)).entries.length === 0, "取消确认不应保存记录");
+    w.document.getElementById("quickInput").value = "大件 1200元";
+    w.document.getElementById("saveBtn").click();
+    w.document.getElementById("guardConfirmBtn").click();
+    let saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.entries.length === 1 && saved.entries[0].goalGuardConfirmed === true && !saved.entries[0].excludeFromGoal, "确认计入后应保存 guard 确认字段");
+    w.document.getElementById("quickInput").value = "目标本身 1200元";
+    w.document.getElementById("saveBtn").click();
+    check(w.document.getElementById("guardOverlay").classList.contains("show"), "大额记录应弹出防悖论确认");
+    w.document.getElementById("guardExcludeBtn").click();
+    saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.entries.length === 2 && saved.entries[0].excludeFromGoal === true, "选仅记明细应写入 excludeFromGoal");
+    w.document.querySelector('.tab[data-tab="goal"]').click();
+    check(w.document.querySelector(".goal-achieved").textContent.includes("1200.00"), "排除记录不能计入目标进度");
+  }]);
+
+  tests.push(["迁移：导入保留 excludeFromGoal/goalGuardConfirmed，编辑不丢", async () => {
+    const w = await boot(baseStore([]));
+    const now = new Date().toISOString();
+    const v = w.SaveTodayTest.validateImportObject({ version: 2, entries: [{ id: "ex-1", name: "不计目标", amount: 50, ts: now, dayKey: dateKey(new Date()), excludeFromGoal: true, goalGuardConfirmed: true }], goals: [] });
+    check(v.ok && v.store.entries[0].excludeFromGoal === true && v.store.entries[0].goalGuardConfirmed === true, "导入应保留两个排除字段");
+    const w2 = await boot(baseStore([nowEntry({ id: "ex-2", name: "排除记录", amount: 50, excludeFromGoal: true, goalGuardConfirmed: true })]));
+    check(w2.document.getElementById("homeList").textContent.includes("不计目标"), "排除记录应显示标记");
+    w2.document.querySelector('[data-action="edit-entry"]').click();
+    check(w2.document.getElementById("editExcludeGoal").checked === true, "编辑表单应勾选排除状态");
+    w2.document.getElementById("editName").value = "编辑后仍排除";
+    w2.document.getElementById("editSaveBtn").click();
+    const saved = JSON.parse(localStorage.getItem(LS_KEY));
+    check(saved.entries[0].excludeFromGoal === true && saved.entries[0].goalGuardConfirmed === true, "编辑保存后两个字段不能丢");
   }]);
 
   (async function () {
