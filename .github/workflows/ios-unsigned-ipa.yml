@@ -18,8 +18,9 @@ jobs:
   build:
     permissions:
       contents: read
-    # macos-latest 是 arm64，排队非常久；改用官方 Intel 镜像更快更稳。
-    runs-on: macos-26-intel
+    # Apple Silicon 池长期排队；macos-26-intel 也遇到连续两次等不到 runner，
+    # 改用仍然带 Xcode 16.4 的 macOS 15 Intel 标准镜像。
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
