@@ -1,15 +1,8 @@
 name: Build iOS Unsigned IPA
 
 on:
+  # 发版改为本地构建、手动创建 Release；workflow 只保留手动触发备用。
   workflow_dispatch:
-  push:
-    paths:
-      - "ios/**"
-      - "docs/**"
-      - "tests/**"
-      - ".github/workflows/ios-unsigned-ipa.yml"
-    tags:
-      - "ios-v*"
 
 permissions:
   contents: read
