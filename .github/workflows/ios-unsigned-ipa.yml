@@ -82,20 +82,33 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download IPA artifact
         uses: actions/download-artifact@v4
         with:
           name: SaveToday-for-iOS-unsigned-ipa
           path: dist
 
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Generate release notes
         run: |
-          IPA=$(ls dist/SaveToday-for-iOS-*-unsigned.ipa)
-          VERSION="${GITHUB_REF_NAME#ios-v}"
-          cat > release-notes.md <<EOF
-          ## 今日省钱 · iOS ${VERSION}（未签名 IPA）
+          awk -v heading="## ${GITHUB_REF_NAME}" '
+            $0 == heading { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-changes.md
+          if [ ! -s release-changes.md ]; then
+            echo "CHANGELOG.md is missing a section for ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          {
+            echo "## 今日省钱 · iOS ${GITHUB_REF_NAME#ios-v}（未签名 IPA）"
+            echo
+            cat release-changes.md
+            echo
+          } > release-notes.md
+          cat >> release-notes.md <<EOF
 
           > ⚠️ **这是未签名 IPA，不能直接安装。** 请使用 Sideloadly、爱思助手等工具，配合自己的 Apple ID 自签名后安装。免费账号签名 7 天有效。
 
@@ -105,6 +118,13 @@ jobs:
           - 本分支只包含 iOS 原生 App 与网页端，已移除 Android 源码和 APK；原项目：[NebulaXH/save-today](https://github.com/NebulaXH/save-today)
           - 本分支经原作者授权进行 iOS 适配并发布
           EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA=$(ls dist/SaveToday-for-iOS-*-unsigned.ipa)
+          VERSION="${GITHUB_REF_NAME#ios-v}"
           gh release create "${GITHUB_REF_NAME}" "$IPA" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "今日省钱 iOS ${VERSION} · 未签名 IPA" \

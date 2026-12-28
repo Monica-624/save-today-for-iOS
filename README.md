@@ -64,39 +64,6 @@ iPhone 需 iOS 15 及以上。
 
 > 这是**未签名**的 IPA，不能直接双击安装，需要自己签名。只想快速试用也可以直接用下面的网页版。
 
-### 用 Xcode 直接运行
-
-环境：macOS + Xcode 15 或更高。
-
-1. 克隆仓库并用 Xcode 打开工程：
-
-   ```bash
-   git clone https://github.com/Monica-624/save-today-for-iOS.git
-   cd save-today-for-iOS
-   open ios/SaveToday.xcodeproj
-   ```
-
-2. 在 Xcode 左侧选中 `SaveToday` target，进入 **Signing & Capabilities**：
-   - 勾选 **Automatically manage signing**；
-   - **Team** 选你的 Apple ID（可在 Xcode → Settings → Accounts 登录，免费账号即可）；
-   - 如果 `com.guian.savetoday` 被占用，换成自己的 Bundle Identifier，例如 `com.你的名字.savetoday`。
-3. 用数据线连接 iPhone、解锁并点「信任此电脑」。
-   - iOS 16 及以上需要打开 **设置 → 隐私与安全性 → 开发者模式** 并重启；如果找不到这个选项，先用 Xcode 连接一次设备。
-4. 在 Xcode 顶部选择你的 iPhone，按 **⌘R** 运行。
-5. 首次打开如提示需要信任开发者：**设置 → 通用 → VPN 与设备管理** → 信任对应的 Apple Development 证书。
-
-> 免费 Apple ID 签名 **7 天有效**，到期后在 Xcode 里重新 Run 一次即可续期（不要卸载 App，数据会保留；卸载会连同本地账本一起删除，请先备份）。
-> 仓库不会提交个人 Team ID，你需要按第 2 步选择自己的 Team。
-
-### 想自己构建？用 GitHub Actions
-
-1. 打开你 fork 的 **Actions**；如果提示工作流未启用，先点击启用；
-2. 选择 **Build iOS Unsigned IPA → Run workflow**；
-3. 构建完成后，在该次运行页面下载 Artifact `SaveToday-for-iOS-unsigned-ipa`，解压得到 `SaveToday-for-iOS-<版本号>-unsigned.ipa`（版本号由工程的 `MARKETING_VERSION` 决定）；
-4. 用 Sideloadly、爱思助手等工具配合自己的 Apple ID 自签名，再安装到 iPhone。
-
-> 这是**未签名**的 IPA，不能直接双击安装，需要自己签名；免费账号签名同样 7 天有效。
-
 ### 只想快速体验：网页版 PWA
 
 网页版已部署到 GitHub Pages：**<https://monica-624.github.io/save-today-for-iOS/>**
